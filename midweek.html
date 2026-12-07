@@ -1,0 +1,445 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Midweek Schedules</title>
+<style>
+  :root { --bg:#faf9f6; --card:#fff; --text:#1c1b1a; --muted:#6b6862; --line:#e4e1da; --field:#f3f1ec; --primary:#3b5e9e; --on-primary:#fff; --danger:#b3261e; --ok:#2e7d4f; --ok-bg:#e3f2e8; --teal:#3C7F8B; --amber:#C18626; --crimson:#942926; }
+  @media (prefers-color-scheme: dark) { :root { --bg:#141412; --card:#1e1d1b; --text:#ece9e3; --muted:#a39f97; --line:#34322e; --field:#2a2825; --primary:#9DB8EE; --on-primary:#10203f; --danger:#f2b8b5; --ok:#8fd5a6; --ok-bg:#1f3326; } }
+  * { box-sizing: border-box; }
+  body { margin:0; background:var(--bg); color:var(--text); font:16px/1.5 system-ui,-apple-system,"Segoe UI",Roboto,"Noto Sans Telugu",sans-serif; }
+  .wrap { max-width:760px; margin:0 auto; padding:16px 16px 120px; }
+  .screen[hidden], [hidden] { display:none !important; }
+  .top { display:flex; align-items:center; gap:10px; margin:4px 0 16px; }
+  .top h1 { font-size:1.5rem; margin:0; flex:1; }
+  .icon { width:40px; height:40px; padding:0; border-radius:50%; background:var(--field); color:var(--text); font-size:1.2rem; }
+  .card { background:var(--card); border:1px solid var(--line); border-radius:16px; padding:14px; margin:0 0 12px; }
+  .grid { display:grid; gap:10px; grid-template-columns:1fr; }
+  @media (min-width:560px) { .grid.two { grid-template-columns:1fr 1fr; } }
+  label.f { display:block; } label.f > span { display:block; font-size:.82rem; color:var(--muted); margin:0 0 3px 2px; }
+  input { width:100%; font:inherit; color:var(--text); background:var(--field); border:1.5px solid transparent; border-radius:12px; padding:11px 12px; outline:none; }
+  input:focus { border-color:var(--primary); background:var(--card); } input[readonly] { opacity:.7; }
+  button { font:inherit; cursor:pointer; border:0; border-radius:99px; padding:10px 16px; } button:disabled { opacity:.5; cursor:default; }
+  .primary { background:var(--primary); color:var(--on-primary); font-weight:700; } .ghost { background:var(--field); color:var(--text); }
+  .danger { background:transparent; color:var(--danger); border:1.5px solid var(--danger); }
+  .big { width:100%; padding:14px 18px; font-size:1.05rem; } .small { padding:6px 14px; font-size:.9rem; }
+  .row { display:flex; flex-wrap:wrap; gap:8px; } .hint { color:var(--muted); font-size:.9rem; margin:0 0 10px; }
+  .chip { font-size:.78rem; font-weight:700; padding:3px 10px; border-radius:99px; background:var(--field); color:var(--muted); white-space:nowrap; }
+  .chip.published { background:var(--ok-bg); color:var(--ok); } .empty { text-align:center; color:var(--muted); padding:28px 12px; }
+  .item { display:flex; gap:12px; align-items:center; } .item .main { flex:1; min-width:0; cursor:pointer; }
+  .item .t { font-weight:700; overflow:hidden; text-overflow:ellipsis; } .item .m { color:var(--muted); font-size:.9rem; }
+  .item .btns { display:flex; gap:6px; flex-wrap:wrap; justify-content:flex-end; }
+  .section { margin:28px 0 0; --accent:var(--primary); } .section.teal { --accent:var(--teal); } .section.amber { --accent:var(--amber); } .section.crimson { --accent:var(--crimson); }
+  .section > h2 { font-size:1.2rem; margin:0 0 4px; color:color-mix(in srgb,var(--accent) 78%,var(--text)); }
+  .section > hr { border:0; border-top:2px solid var(--line); margin:0 0 12px; }
+  .card-head { display:flex; align-items:center; gap:10px; margin-bottom:10px; }
+  .num { min-width:28px; height:28px; border-radius:50%; display:grid; place-items:center; background:var(--accent); color:#fff; font-weight:700; font-size:.9rem; padding:0 6px; }
+  .card-title { font-weight:700; flex:1; } .tag { font-size:.75rem; color:var(--muted); border:1px solid var(--line); border-radius:99px; padding:1px 8px; }
+  .add { width:100%; background:transparent; color:color-mix(in srgb,var(--accent,var(--primary)) 80%,var(--text)); border:1.5px dashed var(--accent,var(--primary)); font-weight:600; }
+  .rm { background:transparent; color:var(--danger); padding:4px 10px; font-size:.9rem; } .list[data-count="1"] .rm { display:none; }
+  .bar { position:fixed; left:0; right:0; bottom:0; background:var(--card); border-top:1px solid var(--line); padding:10px 16px; }
+  .bar .in { max-width:760px; margin:0 auto; display:flex; gap:8px; } .bar button { flex:1; }
+  #toast { position:fixed; left:50%; bottom:80px; transform:translateX(-50%); background:var(--text); color:var(--bg); padding:8px 16px; border-radius:99px; opacity:0; transition:opacity .2s; pointer-events:none; font-size:.9rem; z-index:10; }
+  #toast.show { opacity:1; } #busy { position:fixed; inset:0; background:#0006; display:grid; place-items:center; color:#fff; z-index:20; }
+</style>
+</head>
+<body>
+<div class="wrap">
+  <section class="screen" id="login" hidden>
+    <div class="top"><h1>Midweek admin</h1></div>
+    <div class="card grid">
+      <label class="f"><span>Email</span><input id="email" type="email" autocomplete="username"></label>
+      <label class="f"><span>Password</span><input id="password" type="password" autocomplete="current-password"></label>
+      <button class="primary big" id="loginBtn">Sign in</button>
+    </div>
+  </section>
+
+  <section class="screen" id="home" hidden>
+    <div class="top"><h1>Midweek schedules</h1><a class="ghost small" href="index.html" style="text-decoration:none;padding:6px 14px;border-radius:99px">Notifications</a><button class="ghost small" id="logoutBtn">Sign out</button></div>
+    <button class="primary big" id="createBtn">+ Create a schedule</button>
+    <div id="homeEmpty" class="empty">No schedules yet. Create one to start adding weeks.</div>
+    <div id="schedList" style="margin-top:16px"></div>
+  </section>
+
+  <section class="screen" id="schedule" hidden>
+    <div class="top"><button class="icon" id="schedBack" aria-label="Back">←</button><h1>Schedule</h1><span class="chip" id="schedStatus">Draft</span></div>
+    <div class="card">
+      <label class="f"><span>Schedule name</span><input id="schedName" autocomplete="off" placeholder="e.g. Jan – Mar 2027"></label>
+      <div class="row" style="margin-top:12px">
+        <button class="primary small" id="publishBtn">Publish</button>
+        <button class="ghost small" id="unpublishBtn">Unpublish (back to draft)</button>
+        <button class="danger small" id="deleteSchedBtn">Delete schedule</button>
+      </div>
+    </div>
+    <p class="hint" id="lockNote">This schedule is published. Unpublish it to add, edit or delete weeks.</p>
+    <button class="primary big" id="addWeekBtn">+ Add a week</button>
+    <div id="weekEmpty" class="empty">No weeks yet. Tap “Add a week”.</div>
+    <div id="weekList" style="margin-top:16px"></div>
+  </section>
+
+  <section class="screen" id="week" hidden>
+    <div class="top"><button class="icon" id="weekBack" aria-label="Back">←</button><h1 id="weekTitle">Add week</h1></div>
+    <form id="form" onsubmit="return false">
+      <div class="card"><div class="grid two">
+        <label class="f"><span>Meeting date *</span><input type="date" name="date"></label>
+        <label class="f"><span>Weekly Bible reading (e.g. సామెతలు 4-6)</span><input name="chapters" autocomplete="off"></label>
+      </div></div>
+      <div class="section"><h2>Opening</h2><hr><div class="card"><div class="grid">
+        <label class="f"><span>Chairman name</span><input name="chairman" autocomplete="off"></label>
+        <div class="grid two">
+          <label class="f"><span>Song number</span><input name="openingSong" type="number" min="1" inputmode="numeric"></label>
+          <label class="f"><span>Opening prayer</span><input name="openingPrayer" autocomplete="off"></label>
+        </div></div></div></div>
+      <div class="section teal"><h2>దేవుని వాక్యంలో ఉన్న సంపద</h2><p class="hint">Treasures from God's Word · 3 fixed parts, no time needed</p><hr>
+        <div class="card"><div class="card-head"><span class="num">1</span><span class="card-title">Talk</span><span class="tag">fixed</span></div><div class="grid two">
+          <label class="f"><span>Title</span><input name="talkTitle" autocomplete="off"></label>
+          <label class="f"><span>Conductor name</span><input name="talkConductor" autocomplete="off"></label></div></div>
+        <div class="card"><div class="card-head"><span class="num">2</span><span class="card-title">Spiritual gems</span><span class="tag">fixed</span></div><div class="grid two">
+          <label class="f"><span>Conductor name</span><input name="gemsConductor" autocomplete="off"></label>
+          <label class="f"><span>Roving person name</span><input name="gemsRoving" autocomplete="off"></label></div></div>
+        <div class="card"><div class="card-head"><span class="num">3</span><span class="card-title">Bible reading</span><span class="tag">fixed</span></div>
+          <label class="f"><span>Conductor (reader) name</span><input name="readingReader" autocomplete="off"></label></div>
+      </div>
+      <div class="section amber"><h2>చక్కగా సువార్త ప్రకటిద్దాం</h2><p class="hint">Apply yourself to the field ministry · title, time and conductors</p><hr>
+        <div class="list" id="ministryList" data-count="1"></div><button type="button" class="add" id="addMinistry">+ Add part</button></div>
+      <div class="section crimson"><h2>మన క్రైస్తవ జీవితం</h2><p class="hint">Living as Christians</p><hr>
+        <div class="card"><label class="f"><span>Song number</span><input name="livingSong" type="number" min="1" inputmode="numeric"></label></div>
+        <div class="list" id="livingList" data-count="1"></div><button type="button" class="add" id="addLiving">+ Add part</button>
+        <div class="card" style="margin-top:12px"><div class="card-head"><span class="num" id="bsNum">·</span><span class="card-title">Congregation Bible study</span><span class="tag">fixed</span></div><div class="grid">
+          <label class="f"><span>Conductor name</span><input name="bsConductor" autocomplete="off"></label>
+          <div class="grid two">
+            <label class="f"><span>Reader name</span><input name="bsReader" autocomplete="off"></label>
+            <label class="f"><span>Roving person name</span><input name="bsRoving" autocomplete="off"></label></div></div></div>
+      </div>
+      <div class="section"><h2>Closing</h2><hr><div class="card"><div class="grid two">
+        <label class="f"><span>Song number</span><input name="closingSong" type="number" min="1" inputmode="numeric"></label>
+        <label class="f"><span>Closing prayer</span><input name="closingPrayer" autocomplete="off"></label></div></div></div>
+    </form>
+    <div class="bar"><div class="in"><button type="button" class="ghost" id="weekCancel">Cancel</button><button type="button" class="primary" id="weekSave">Save week</button></div></div>
+  </section>
+</div>
+<div id="toast"></div>
+<div id="busy" hidden>Saving…</div>
+
+<script type="module">
+import { initializeApp } from "https://www.gstatic.com/firebasejs/10.14.1/firebase-app.js";
+import { getAuth, signInWithEmailAndPassword, signOut, onAuthStateChanged } from "https://www.gstatic.com/firebasejs/10.14.1/firebase-auth.js";
+import { getFirestore, collection, doc, getDocs, setDoc, runTransaction, query, orderBy } from "https://www.gstatic.com/firebasejs/10.14.1/firebase-firestore.js";
+
+const firebaseConfig = {
+    apiKey: "AIzaSyDq-NkomNItBZorK7GQqvcFwSvFB5oHMaA",
+    authDomain: "schedy-congegation.firebaseapp.com",
+    projectId: "schedy-congegation",
+    storageBucket: "schedy-congegation.firebasestorage.app",
+    messagingSenderId: "642904120818",
+    appId: "1:642904120818:web:6a1cd7c2cd0dc460d41f6b",
+    measurementId: "G-9S01FNLFZ3"
+  };
+const fbApp = initializeApp(firebaseConfig), auth = getAuth(fbApp), db = getFirestore(fbApp);
+
+/* Firestore layout (see docs/MIDWEEK_SYNC.md)
+   midweek_schedule/{id}                 name, status, publishedAt, weekCount, firstDate, lastDate
+   midweek_schedule/{id}/weeks/{wid}     the week + published flag
+   meta_data/midweek_updates             version, oldestVersion, changes[] (last 50)
+   Drafts are never logged. Publish / unpublish / delete of a published schedule, and week edits of a
+   published schedule, are logged in the same transaction as the data. */
+const LOCK_PUBLISHED = true;
+const KEEP_CHANGES = 50, MAX_BATCH = 490;
+const META = doc(db, 'meta_data', 'midweek_updates');
+const schedRef = id => doc(db, 'midweek_schedule', id);
+const weekRef = (sid, wid) => doc(db, 'midweek_schedule', sid, 'weeks', wid);
+
+const $  = (s, r = document) => r.querySelector(s);
+const $$ = (s, r = document) => [...r.querySelectorAll(s)];
+const esc = s => String(s ?? '').replace(/[&<>"']/g, c => ({ '&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;' }[c]));
+const newId = () => doc(collection(db, 'midweek_schedule')).id;
+
+const parseISO = iso => { const [y, m, d] = iso.split('-').map(Number); return new Date(y, m - 1, d); };
+const toISO = d => `${d.getFullYear()}-${String(d.getMonth() + 1).padStart(2, '0')}-${String(d.getDate()).padStart(2, '0')}`;
+const fmt = (iso, o = { weekday:'short', day:'numeric', month:'short', year:'numeric' }) => iso ? parseISO(iso).toLocaleDateString('en-IN', o) : '—';
+
+const state = { schedules: [], cur: null, editing: null, dirty: false };
+const current = () => state.schedules.find(s => s.id === state.cur);
+const locked = s => LOCK_PUBLISHED && s?.status === 'published';
+const isPub = s => s?.status === 'published';
+
+function toast(msg) { const t = $('#toast'); t.textContent = msg; t.classList.add('show'); clearTimeout(toast._t); toast._t = setTimeout(() => t.classList.remove('show'), 2200); }
+
+/* run a cloud action with a busy overlay; returns true on success */
+async function busy(fn) {
+  $('#busy').hidden = false;
+  try { await fn(); return true; }
+  catch (e) { console.error(e); toast('Failed: ' + (e.code || e.message)); return false; }
+  finally { $('#busy').hidden = true; }
+}
+
+/* ═════ the one write path: data + log entries + version bump, atomically ═════ */
+async function commit({ sets = [], deletes = [], log = [] }) {
+  if (sets.length + deletes.length + 1 > 500) throw new Error('Too many documents for one transaction');
+  await runTransaction(db, async tx => {
+    let meta = { version: 0, changes: [] };
+    if (log.length) { const m = await tx.get(META); if (m.exists()) meta = m.data(); }   // all reads before writes
+    sets.forEach(([ref, data]) => tx.set(ref, data, { merge: true }));
+    deletes.forEach(ref => tx.delete(ref));
+    if (log.length) {
+      let v = meta.version || 0;
+      let changes = [...(meta.changes || [])];
+      log.forEach(e => changes.push({ v: ++v, ...e }));
+      changes = changes.slice(-KEEP_CHANGES);
+      tx.set(META, { version: v, oldestVersion: changes[0].v, changes });
+    }
+  });
+}
+
+const summary = s => {
+  const ds = s.weeks.map(w => w.date).sort();
+  return { weekCount: ds.length, firstDate: ds[0] || '', lastDate: ds[ds.length - 1] || '' };
+};
+const schedDoc = s => ({ name: s.name || '', status: s.status, publishedAt: s.publishedAt || null, ...summary(s) });
+const weekDoc = (s, w) => ({ ...w, scheduleId: s.id, published: isPub(s) });
+
+async function loadSchedules() {
+  const snap = await getDocs(collection(db, 'midweek_schedule'));
+  state.schedules = snap.docs.map(d => ({ id: d.id, ...d.data(), weeks: null }));
+  state.schedules.sort((a, b) => (b.firstDate || '').localeCompare(a.firstDate || ''));
+}
+async function loadWeeks(s) {
+  if (s.weeks) return;
+  const snap = await getDocs(query(collection(db, 'midweek_schedule', s.id, 'weeks'), orderBy('date')));
+  s.weeks = snap.docs.map(d => ({ ...d.data(), id: d.id }));
+}
+
+/* ── navigation ── */
+function go(screen) {
+  ['login', 'home', 'schedule', 'week'].forEach(id => { $('#' + id).hidden = id !== screen; });
+  window.scrollTo(0, 0);
+  if (screen === 'home') renderHome();
+  if (screen === 'schedule') renderSchedule();
+}
+
+/* ═════ LOGIN ═════ */
+$('#loginBtn').onclick = async () => {
+  try { await signInWithEmailAndPassword(auth, $('#email').value.trim(), $('#password').value); }
+  catch (e) { toast('Sign-in failed'); }
+};
+$('#logoutBtn').onclick = () => signOut(auth);
+onAuthStateChanged(auth, async user => {
+  if (!user) { state.schedules = []; go('login'); return; }
+  if (await busy(loadSchedules)) go('home');
+});
+
+/* ═════ HOME ═════ */
+function rangeText(s) {
+  if (!s.weekCount) return 'No weeks';
+  const short = { day:'numeric', month:'short', year:'numeric' };
+  return `${s.weekCount} week${s.weekCount > 1 ? 's' : ''} · ${s.firstDate === s.lastDate ? fmt(s.firstDate, short) : fmt(s.firstDate, short) + ' – ' + fmt(s.lastDate, short)}`;
+}
+function renderHome() {
+  $('#homeEmpty').hidden = state.schedules.length > 0;
+  $('#schedList').innerHTML = state.schedules.map(s => `
+    <div class="card item" data-id="${s.id}">
+      <div class="main" data-act="open"><div class="t">${esc(s.name || 'Untitled schedule')}</div><div class="m">${esc(rangeText(s))}</div></div>
+      <span class="chip ${s.status}">${isPub(s) ? 'Published' : 'Draft'}</span>
+      <div class="btns"><button class="ghost small" data-act="open">Open</button><button class="danger small" data-act="delete">Delete</button></div>
+    </div>`).join('');
+}
+
+$('#createBtn').onclick = async () => {
+  const s = { id: newId(), name: `Schedule ${state.schedules.length + 1}`, status: 'draft', publishedAt: null, weeks: [] };
+  if (!await busy(() => commit({ sets: [[schedRef(s.id), schedDoc(s)]] }))) return;
+  state.schedules.push(s); state.cur = s.id; go('schedule');
+  const n = $('#schedName'); n.focus(); n.select();
+};
+
+$('#schedList').addEventListener('click', async e => {
+  const act = e.target.closest('[data-act]')?.dataset.act, id = e.target.closest('.item')?.dataset.id;
+  if (!act || !id) return;
+  if (act === 'open') { const s = state.schedules.find(x => x.id === id); if (await busy(() => loadWeeks(s))) { state.cur = id; go('schedule'); } }
+  if (act === 'delete') deleteSchedule(id);
+});
+
+async function deleteSchedule(id) {
+  const s = state.schedules.find(x => x.id === id); if (!s) return;
+  if (!confirm(`Delete “${s.name || 'Untitled schedule'}” and all its weeks? This cannot be undone.`)) return;
+  const ok = await busy(async () => {
+    const weeks = await getDocs(collection(db, 'midweek_schedule', id, 'weeks'));
+    await commit({
+      deletes: [...weeks.docs.map(d => d.ref), schedRef(id)],
+      log: isPub(s) ? [{ type: 'schedule', action: 'deleted', scheduleId: id }] : [],   // phones remove it and all its weeks
+    });
+  });
+  if (!ok) return;
+  state.schedules = state.schedules.filter(x => x.id !== id);
+  if (state.cur === id) state.cur = null;
+  go('home'); toast('Schedule deleted');
+}
+
+/* ═════ SCHEDULE ═════ */
+function renderSchedule() {
+  const s = current(); if (!s) return go('home');
+  const lock = locked(s), pub = isPub(s);
+  $('#schedName').value = s.name || ''; $('#schedName').readOnly = lock;
+  const chip = $('#schedStatus'); chip.textContent = pub ? 'Published' : 'Draft'; chip.className = 'chip ' + s.status;
+  $('#publishBtn').hidden = pub; $('#unpublishBtn').hidden = !pub; $('#lockNote').hidden = !lock; $('#addWeekBtn').hidden = lock;
+  $('#weekEmpty').hidden = s.weeks.length > 0;
+  $('#weekList').innerHTML = s.weeks.map(w => `
+    <div class="card item" data-wid="${w.id}">
+      <div class="main" data-act="edit"><div class="t">${esc(fmt(w.date))}</div>
+        <div class="m">${esc([w.chapters, w.opening?.chairman && 'Chairman: ' + w.opening.chairman].filter(Boolean).join(' · ') || 'No details yet')}</div></div>
+      <div class="btns"><button class="ghost small" data-act="edit">${lock ? 'View' : 'Edit'}</button>${lock ? '' : '<button class="danger small" data-act="delete">Delete</button>'}</div>
+    </div>`).join('');
+}
+
+$('#schedBack').onclick = () => { state.cur = null; go('home'); };
+
+$('#schedName').addEventListener('change', async e => {          // saved when the field loses focus (1 write, not one per key)
+  const s = current(); if (!s || locked(s)) return;
+  s.name = e.target.value;
+  await busy(() => commit({ sets: [[schedRef(s.id), { name: s.name }]] }));
+});
+
+async function setStatus(status) {
+  const s = current();
+  if (status === 'published') {
+    if (!s.weeks.length) { alert('Add at least one week before publishing.'); return; }
+    if (s.weeks.length > MAX_BATCH) { alert('Too many weeks for one schedule.'); return; }
+  }
+  const next = { ...s, status, publishedAt: status === 'published' ? new Date().toISOString() : null };
+  const ok = await busy(() => commit({
+    sets: [[schedRef(s.id), schedDoc(next)], ...s.weeks.map(w => [weekRef(s.id, w.id), { published: status === 'published' }])],
+    log: [{ type: 'schedule', action: status === 'published' ? 'published' : 'unpublished', scheduleId: s.id }],
+  }));
+  if (!ok) return;
+  s.status = next.status; s.publishedAt = next.publishedAt;
+  renderSchedule(); toast(status === 'published' ? 'Schedule published' : 'Back to draft');
+}
+$('#publishBtn').onclick = () => setStatus('published');
+$('#unpublishBtn').onclick = () => setStatus('draft');
+$('#deleteSchedBtn').onclick = () => deleteSchedule(state.cur);
+$('#addWeekBtn').onclick = () => openWeek(null);
+
+$('#weekList').addEventListener('click', async e => {
+  const act = e.target.closest('[data-act]')?.dataset.act, wid = e.target.closest('.item')?.dataset.wid;
+  if (!act || !wid) return;
+  if (act === 'edit') openWeek(wid);
+  if (act === 'delete') {
+    const s = current(), w = s.weeks.find(x => x.id === wid);
+    if (!w || !confirm(`Delete the week of ${fmt(w.date)}?`)) return;
+    const rest = s.weeks.filter(x => x.id !== wid);
+    const ok = await busy(() => commit({
+      sets: [[schedRef(s.id), schedDoc({ ...s, weeks: rest })]], deletes: [weekRef(s.id, wid)],
+      log: isPub(s) ? [{ type: 'week', action: 'deleted', scheduleId: s.id, weekId: wid }] : [],
+    }));
+    if (!ok) return;
+    s.weeks = rest; renderSchedule(); toast('Week deleted');
+  }
+});
+
+/* ═════ WEEK FORM ═════ */
+const KINDS = {
+  ministry: { list: '#ministryList', fields: ['title', 'minutes', 'conductor', 'assistant'], html: () => `
+    <div class="grid"><div class="grid two">
+      <label class="f"><span>Title</span><input name="title" autocomplete="off"></label>
+      <label class="f"><span>Time (minutes)</span><input name="minutes" type="number" min="1" inputmode="numeric"></label></div>
+    <div class="grid two">
+      <label class="f"><span>Conductor name</span><input name="conductor" autocomplete="off"></label>
+      <label class="f"><span>Assistant name (optional)</span><input name="assistant" autocomplete="off"></label></div></div>` },
+  living: { list: '#livingList', fields: ['title', 'minutes', 'conductor', 'roving'], html: () => `
+    <div class="grid"><div class="grid two">
+      <label class="f"><span>Title</span><input name="title" autocomplete="off"></label>
+      <label class="f"><span>Time (minutes)</span><input name="minutes" type="number" min="1" inputmode="numeric"></label></div>
+    <div class="grid two">
+      <label class="f"><span>Conductor name</span><input name="conductor" autocomplete="off"></label>
+      <label class="f"><span>Roving person name</span><input name="roving" autocomplete="off"></label></div></div>` },
+};
+
+function addPart(kind, values = {}) {
+  const k = KINDS[kind], list = $(k.list), card = document.createElement('div');
+  card.className = 'card part';
+  card.innerHTML = `<div class="card-head"><span class="num"></span><span class="card-title">Part</span><button type="button" class="rm">Remove</button></div>${k.html()}`;
+  list.appendChild(card);
+  k.fields.forEach(n => { if (values[n] != null) $(`[name="${n}"]`, card).value = values[n]; });
+  $('.rm', card).onclick = () => { card.remove(); renumber(); state.dirty = true; };
+  renumber(); return card;
+}
+function renumber() {
+  let n = 4;
+  ['#ministryList', '#livingList'].forEach(sel => { const list = $(sel), parts = $$('.part', list); list.dataset.count = parts.length; parts.forEach(p => { $('.num', p).textContent = n++; }); });
+  $('#bsNum').textContent = n;
+}
+
+const val = (name, root = document) => ($(`[name="${name}"]`, root)?.value ?? '').trim();
+const num = (name, root = document) => { const v = parseInt(val(name, root), 10); return Number.isFinite(v) ? v : null; };
+
+function collect() {
+  const parts = kind => $$('.part', $(KINDS[kind].list)).map(p => Object.fromEntries(KINDS[kind].fields.map(n => [n, n === 'minutes' ? num(n, p) : val(n, p)])));
+  return {
+    date: val('date'), chapters: val('chapters'),
+    opening: { chairman: val('chairman'), song: num('openingSong'), prayer: val('openingPrayer') },
+    treasures: { talk: { title: val('talkTitle'), conductor: val('talkConductor') }, gems: { conductor: val('gemsConductor'), roving: val('gemsRoving') }, reading: { reader: val('readingReader') } },
+    ministry: parts('ministry'),
+    living: { song: num('livingSong'), parts: parts('living'), bibleStudy: { conductor: val('bsConductor'), reader: val('bsReader'), roving: val('bsRoving') } },
+    closing: { song: num('closingSong'), prayer: val('closingPrayer') },
+  };
+}
+
+function fill(d = {}) {
+  const set = (name, v) => { const el = $(`[name="${name}"]`); if (el) el.value = v ?? ''; };
+  set('date', d.date); set('chapters', d.chapters);
+  set('chairman', d.opening?.chairman); set('openingSong', d.opening?.song); set('openingPrayer', d.opening?.prayer);
+  set('talkTitle', d.treasures?.talk?.title); set('talkConductor', d.treasures?.talk?.conductor);
+  set('gemsConductor', d.treasures?.gems?.conductor); set('gemsRoving', d.treasures?.gems?.roving);
+  set('readingReader', d.treasures?.reading?.reader); set('livingSong', d.living?.song);
+  set('bsConductor', d.living?.bibleStudy?.conductor); set('bsReader', d.living?.bibleStudy?.reader); set('bsRoving', d.living?.bibleStudy?.roving);
+  set('closingSong', d.closing?.song); set('closingPrayer', d.closing?.prayer);
+  [['ministry', d.ministry], ['living', d.living?.parts]].forEach(([kind, arr]) => {
+    $(KINDS[kind].list).innerHTML = ''; (arr?.length ? arr : [{}]).forEach(v => addPart(kind, v));
+  });
+  renumber();
+}
+
+function openWeek(weekId) {
+  const s = current(); if (!s) return;
+  const lock = locked(s); state.editing = weekId;
+  if (weekId) fill(s.weeks.find(w => w.id === weekId));
+  else {
+    fill({});
+    const last = s.weeks[s.weeks.length - 1];
+    if (last) { const d = parseISO(last.date); d.setDate(d.getDate() + 7); $('[name="date"]').value = toISO(d); }
+  }
+  $('#weekTitle').textContent = lock ? 'View week' : weekId ? 'Edit week' : 'Add week';
+  $$('#form input').forEach(i => { i.readOnly = lock; });
+  $$('#form button, #addMinistry, #addLiving').forEach(b => { b.hidden = lock; });
+  $('#weekSave').hidden = lock; $('#weekCancel').textContent = lock ? 'Back' : 'Cancel';
+  state.dirty = false; go('week');
+}
+
+function leaveWeek() {
+  if (state.dirty && !confirm('Discard your changes to this week?')) return;
+  state.editing = null; state.dirty = false; go('schedule');
+}
+$('#weekBack').onclick = leaveWeek; $('#weekCancel').onclick = leaveWeek;
+
+$('#weekSave').onclick = async () => {
+  const s = current(); if (!s || locked(s)) return;
+  const data = collect();
+  if (!data.date) { toast('Pick the meeting date'); $('[name="date"]').focus(); return; }
+  if (s.weeks.some(w => w.date === data.date && w.id !== state.editing)) { toast('This schedule already has a week on ' + fmt(data.date, { day:'numeric', month:'short', year:'numeric' })); return; }
+  const week = { ...data, id: state.editing || newId() };
+  const weeks = [...s.weeks.filter(w => w.id !== week.id), week].sort((a, b) => a.date.localeCompare(b.date));
+  const { id, ...fields } = weekDoc(s, week);
+  const ok = await busy(() => commit({
+    sets: [[weekRef(s.id, week.id), fields], [schedRef(s.id), schedDoc({ ...s, weeks })]],
+    log: isPub(s) ? [{ type: 'week', action: 'updated', scheduleId: s.id, weekId: week.id }] : [],   // only when members can already see this schedule
+  }));
+  if (!ok) return;
+  s.weeks = weeks; state.editing = null; state.dirty = false; go('schedule'); toast('Week saved');
+};
+
+$('#addMinistry').onclick = () => { addPart('ministry').querySelector('input').focus(); state.dirty = true; };
+$('#addLiving').onclick   = () => { addPart('living').querySelector('input').focus(); state.dirty = true; };
+$('#form').addEventListener('input', () => { state.dirty = true; });
+</script>
+</body>
+</html>
