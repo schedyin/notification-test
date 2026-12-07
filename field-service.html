@@ -1,0 +1,55 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Field Service Schedules</title>
+<link rel="stylesheet" href="admin.css">
+</head>
+<body>
+<div class="wrap" id="app"></div>
+<div id="toast"></div>
+<div id="busy" hidden>Saving…</div>
+
+<script type="module">
+import { startAdmin, val, setField } from './schedule-admin.js';
+
+const FIELDS = ['time', 'conductor', 'group', 'place', 'territory', 'openingPrayer', 'dailyText', 'groupsTerritory', 'closingPrayer'];
+
+startAdmin({
+  title: 'Field service schedules', adminTitle: 'Field service admin',
+  collection: 'field_service_schedule', itemsCollection: 'days', metaDoc: 'field_service_updates',
+  noun: 'day', nextDateStepDays: 1, namePlaceholder: 'e.g. January 2027',
+  nav: [
+    { href: 'index.html', label: 'Notifications' },
+    { href: 'midweek.html', label: 'Midweek' },
+    { href: 'sunday.html', label: 'Sunday' },
+    { href: 'field-service.html', label: 'Field service', current: true },
+  ],
+  formHtml: `
+      <div class="card"><div class="grid two">
+        <label class="f"><span>Date *</span><input type="date" name="date"></label>
+        <label class="f"><span>Start time (blank = 9:30 AM)</span><input type="time" name="time"></label>
+      </div></div>
+      <div class="section"><h2>Arrangement</h2><hr><div class="card"><div class="grid">
+        <div class="grid two">
+          <label class="f"><span>Conductor name</span><input name="conductor" autocomplete="off"></label>
+          <label class="f"><span>Your group (e.g. Group 2)</span><input name="group" autocomplete="off"></label></div>
+        <div class="grid two">
+          <label class="f"><span>Meeting place</span><input name="place" autocomplete="off"></label>
+          <label class="f"><span>Territory</span><input name="territory" autocomplete="off"></label></div></div></div></div>
+      <div class="section teal"><h2>Program</h2><p class="hint">Opening prayer 1 · Daily text &amp; presentation 8 · Groups and territory 5 · Closing prayer 1 min</p><hr><div class="card"><div class="grid">
+        <div class="grid two">
+          <label class="f"><span>Opening prayer</span><input name="openingPrayer" autocomplete="off"></label>
+          <label class="f"><span>Daily text &amp; presentation</span><input name="dailyText" autocomplete="off"></label></div>
+        <div class="grid two">
+          <label class="f"><span>Groups and territory</span><input name="groupsTerritory" autocomplete="off"></label>
+          <label class="f"><span>Closing prayer</span><input name="closingPrayer" autocomplete="off"></label></div></div></div></div>
+`,
+  summary: d => [d.time, d.conductor && 'Conductor: ' + d.conductor, d.territory].filter(Boolean).join(' · '),
+  collect: () => ({ date: val('date'), ...Object.fromEntries(FIELDS.map(n => [n, val(n)])) }),
+  fill: (d = {}) => { setField('date', d.date); FIELDS.forEach(n => setField(n, d[n])); },
+});
+</script>
+</body>
+</html>

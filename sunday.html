@@ -1,0 +1,61 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Sunday Schedules</title>
+<link rel="stylesheet" href="admin.css">
+</head>
+<body>
+<div class="wrap" id="app"></div>
+<div id="toast"></div>
+<div id="busy" hidden>Saving…</div>
+
+<script type="module">
+import { startAdmin, val, setField } from './schedule-admin.js';
+
+startAdmin({
+  title: 'Sunday schedules', adminTitle: 'Sunday admin',
+  collection: 'sunday_schedule', itemsCollection: 'meetings', metaDoc: 'sunday_updates',
+  noun: 'meeting', nextDateStepDays: 7, namePlaceholder: 'e.g. Jan – Mar 2027',
+  nav: [
+    { href: 'index.html', label: 'Notifications' },
+    { href: 'midweek.html', label: 'Midweek' },
+    { href: 'sunday.html', label: 'Sunday', current: true },
+    { href: 'field-service.html', label: 'Field service' },
+  ],
+  formHtml: `
+      <div class="card"><div class="grid two">
+        <label class="f"><span>Meeting date *</span><input type="date" name="date"></label>
+        <label class="f"><span>Chairman name</span><input name="chairman" autocomplete="off"></label>
+      </div></div>
+      <div class="section teal"><h2>బహిరంగ ప్రసంగం</h2><p class="hint">Public talk · 30 min</p><hr>
+        <div class="card"><div class="grid">
+          <label class="f"><span>Talk title</span><input name="talkTitle" autocomplete="off"></label>
+          <div class="grid two">
+            <label class="f"><span>Speaker name</span><input name="speaker" autocomplete="off"></label>
+            <label class="f"><span>Speaker's congregation</span><input name="congregation" autocomplete="off"></label></div></div></div>
+      </div>
+      <div class="section crimson"><h2>కావలికోట అధ్యయనం</h2><p class="hint">Watchtower Study · 60 min · reader and two roving mics, no conductor</p><hr>
+        <div class="card"><div class="grid">
+          <label class="f"><span>Reader name</span><input name="reader" autocomplete="off"></label>
+          <div class="grid two">
+            <label class="f"><span>Roving person 1</span><input name="roving1" autocomplete="off"></label>
+            <label class="f"><span>Roving person 2</span><input name="roving2" autocomplete="off"></label></div></div></div>
+      </div>
+`,
+  summary: m => [m.talk?.title, m.chairman && 'Chairman: ' + m.chairman].filter(Boolean).join(' · '),
+  collect: () => ({
+    date: val('date'), chairman: val('chairman'),
+    talk: { title: val('talkTitle'), speaker: val('speaker'), congregation: val('congregation') },
+    study: { reader: val('reader'), roving1: val('roving1'), roving2: val('roving2') },
+  }),
+  fill: (d = {}) => {
+    setField('date', d.date); setField('chairman', d.chairman);
+    setField('talkTitle', d.talk?.title); setField('speaker', d.talk?.speaker); setField('congregation', d.talk?.congregation);
+    setField('reader', d.study?.reader); setField('roving1', d.study?.roving1); setField('roving2', d.study?.roving2);
+  },
+});
+</script>
+</body>
+</html>
