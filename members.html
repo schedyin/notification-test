@@ -1,0 +1,156 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Members</title>
+<link rel="stylesheet" href="admin.css">
+</head>
+<body>
+<div class="wrap" id="app"></div>
+<div id="toast"></div>
+<div id="busy" hidden>Saving…</div>
+
+<script type="module">
+/* Members admin. The app shows these on More > Members.
+   members/{id}                 name, role, group
+   meta_data/members_updates    version, oldestVersion, changes[] (last 50) – phones read only this on app open.
+   Every write (member doc + log entry + version bump) is one transaction. Layout + rules: docs/MIDWEEK_SYNC.md in the CongSchedy repo. */
+import { initializeApp } from "https://www.gstatic.com/firebasejs/10.14.1/firebase-app.js";
+import { getAuth, signInWithEmailAndPassword, signOut, onAuthStateChanged } from "https://www.gstatic.com/firebasejs/10.14.1/firebase-auth.js";
+import { getFirestore, collection, doc, getDocs, runTransaction } from "https://www.gstatic.com/firebasejs/10.14.1/firebase-firestore.js";
+
+const firebaseConfig = {
+  apiKey: "AIzaSyDq-NkomNItBZorK7GQqvcFwSvFB5oHMaA",
+  authDomain: "schedy-congegation.firebaseapp.com",
+  projectId: "schedy-congegation",
+  storageBucket: "schedy-congegation.firebasestorage.app",
+  messagingSenderId: "642904120818",
+  appId: "1:642904120818:web:6a1cd7c2cd0dc460d41f6b",
+  measurementId: "G-9S01FNLFZ3"
+};
+const fbApp = initializeApp(firebaseConfig), auth = getAuth(fbApp), db = getFirestore(fbApp);
+const META = doc(db, 'meta_data', 'members_updates'), KEEP_CHANGES = 50;
+
+const $ = (s, r = document) => r.querySelector(s);
+const esc = s => String(s ?? '').replace(/[&<>"']/g, c => ({ '&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;' }[c]));
+const state = { members: [], editing: null };
+const nav = [['index.html','Notifications'],['midweek.html','Midweek'],['sunday.html','Sunday'],['field-service.html','Field service'],['members.html','Members',true]];
+
+$('#app').innerHTML = `
+  <section class="screen" id="login" hidden>
+    <div class="top"><h1>Members admin</h1></div>
+    <div class="card grid">
+      <label class="f"><span>Email</span><input id="email" type="email" autocomplete="username"></label>
+      <label class="f"><span>Password</span><input id="password" type="password" autocomplete="current-password"></label>
+      <button class="primary big" id="loginBtn">Sign in</button>
+    </div>
+  </section>
+
+  <section class="screen" id="home" hidden>
+    <div class="top"><h1>Members</h1><button class="ghost small" id="logoutBtn">Sign out</button></div>
+    <div class="row" style="margin:0 0 14px">${nav.map(([h, l, cur]) => `<a class="chip" style="text-decoration:none;padding:6px 12px;${cur ? 'background:var(--primary);color:var(--on-primary)' : ''}" href="${h}">${l}</a>`).join('')}</div>
+    <button class="primary big" id="addBtn">+ Add a member</button>
+    <div id="empty" class="empty">No members yet. Tap “Add a member”.</div>
+    <div id="list" style="margin-top:16px"></div>
+  </section>
+
+  <section class="screen" id="item" hidden>
+    <div class="top"><button class="icon" id="itemBack" aria-label="Back">←</button><h1 id="itemTitle">Add member</h1></div>
+    <form id="form" onsubmit="return false"><div class="card grid">
+      <label class="f"><span>Name *</span><input name="name" autocomplete="off"></label>
+      <div class="grid two">
+        <label class="f"><span>Role (optional, e.g. Elder)</span><input name="role" autocomplete="off"></label>
+        <label class="f"><span>Group (optional)</span><input name="group" autocomplete="off"></label>
+      </div>
+      <p class="hint" style="margin:0">Members can be read by anyone with the app. Don't enter phone numbers or other private details.</p>
+    </div></form>
+    <div class="bar"><div class="in"><button type="button" class="ghost" id="itemCancel">Cancel</button><button type="button" class="primary" id="itemSave">Save member</button></div></div>
+  </section>`;
+
+function toast(msg) { const t = $('#toast'); t.textContent = msg; t.classList.add('show'); clearTimeout(toast._t); toast._t = setTimeout(() => t.classList.remove('show'), 2200); }
+async function busy(fn) {
+  $('#busy').hidden = false;
+  try { await fn(); return true; }
+  catch (e) { console.error(e); toast('Failed: ' + (e.code || e.message)); return false; }
+  finally { $('#busy').hidden = true; }
+}
+function go(screen) {
+  ['login', 'home', 'item'].forEach(id => { $('#' + id).hidden = id !== screen; });
+  window.scrollTo(0, 0);
+  if (screen === 'home') render();
+}
+
+/* the one write path: member doc + log entry + version bump, atomically */
+async function commit({ set, remove }) {
+  const id = (set?.id) || remove;
+  await runTransaction(db, async tx => {
+    const m = await tx.get(META);                                   // all reads before writes
+    const meta = m.exists() ? m.data() : { version: 0, changes: [] };
+    let v = meta.version || 0;
+    const changes = [...(meta.changes || []), { v: ++v, action: remove ? 'deleted' : 'updated', memberId: id }].slice(-KEEP_CHANGES);
+    if (set) { const { id: _i, ...fields } = set; tx.set(doc(db, 'members', id), fields); }
+    else tx.delete(doc(db, 'members', id));
+    tx.set(META, { version: v, oldestVersion: changes[0].v, changes });
+  });
+}
+
+async function load() {
+  const snap = await getDocs(collection(db, 'members'));
+  state.members = snap.docs.map(d => ({ id: d.id, ...d.data() }));
+  state.members.sort((a, b) => (a.name || '').toLowerCase().localeCompare((b.name || '').toLowerCase()));
+}
+
+function render() {
+  $('#empty').hidden = state.members.length > 0;
+  $('#list').innerHTML = state.members.map(m => `
+    <div class="card item" data-id="${m.id}">
+      <div class="main" data-act="edit"><div class="t">${esc(m.name)}</div><div class="m">${esc([m.role, m.group].filter(Boolean).join(' · ') || 'No details')}</div></div>
+      <div class="btns"><button class="ghost small" data-act="edit">Edit</button><button class="danger small" data-act="delete">Delete</button></div>
+    </div>`).join('');
+}
+
+$('#loginBtn').onclick = async () => {
+  try { await signInWithEmailAndPassword(auth, $('#email').value.trim(), $('#password').value); }
+  catch (e) { toast('Sign-in failed'); }
+};
+$('#logoutBtn').onclick = () => signOut(auth);
+onAuthStateChanged(auth, async user => {
+  if (!user) { state.members = []; go('login'); return; }
+  if (await busy(load)) go('home');
+});
+
+function openItem(id) {
+  state.editing = id;
+  const m = state.members.find(x => x.id === id) || {};
+  $('[name="name"]').value = m.name || ''; $('[name="role"]').value = m.role || ''; $('[name="group"]').value = m.group || '';
+  $('#itemTitle').textContent = id ? 'Edit member' : 'Add member';
+  go('item'); $('[name="name"]').focus();
+}
+$('#addBtn').onclick = () => openItem(null);
+$('#itemBack').onclick = $('#itemCancel').onclick = () => { state.editing = null; go('home'); };
+
+$('#itemSave').onclick = async () => {
+  const name = $('[name="name"]').value.trim();
+  if (!name) { toast('Enter the name'); $('[name="name"]').focus(); return; }
+  const id = state.editing || doc(collection(db, 'members')).id;
+  const member = { id, name, role: $('[name="role"]').value.trim(), group: $('[name="group"]').value.trim() };
+  if (!await busy(() => commit({ set: member }))) return;
+  state.members = [...state.members.filter(x => x.id !== id), member].sort((a, b) => a.name.toLowerCase().localeCompare(b.name.toLowerCase()));
+  state.editing = null; go('home'); toast('Member saved');
+};
+
+$('#list').addEventListener('click', async e => {
+  const act = e.target.closest('[data-act]')?.dataset.act, id = e.target.closest('.item')?.dataset.id;
+  if (!act || !id) return;
+  if (act === 'edit') openItem(id);
+  if (act === 'delete') {
+    const m = state.members.find(x => x.id === id);
+    if (!m || !confirm(`Delete “${m.name}”? This cannot be undone.`)) return;
+    if (!await busy(() => commit({ remove: id }))) return;
+    state.members = state.members.filter(x => x.id !== id); render(); toast('Member deleted');
+  }
+});
+</script>
+</body>
+</html>
