@@ -40,6 +40,53 @@ const fmt = (iso, o = { weekday:'short', day:'numeric', month:'short', year:'num
 const state = { schedules: [], cur: null, editing: null, dirty: false };
 export const markDirty = () => { state.dirty = true; };
 
+/* ── members, for the "who does this part" dropdowns ──
+   A part is stored as its name (what the app shows, and what older data already has) plus <field>Id = the member id,
+   which is how the app links the part to a signed-in user and to that user's family. "Other" keeps a free-typed name
+   (visiting speaker, someone not in Members yet). */
+const OTHER = '__other';
+const people = { list: [] };
+async function loadPeople() {
+  try {
+    const snap = await getDocs(collection(db, 'members'));
+    people.list = snap.docs.map(d => ({ id: d.id, name: String(d.data().name || '').trim() })).filter(m => m.name)
+      .sort((a, b) => a.name.toLowerCase().localeCompare(b.name.toLowerCase()));
+  } catch (e) { console.error(e); people.list = []; }
+}
+function preparePerson(sel) {
+  let other = sel.parentElement.querySelector('.person-other');
+  if (!other) {
+    other = document.createElement('input');
+    other.className = 'person-other'; other.placeholder = 'Type a name'; other.autocomplete = 'off'; other.hidden = true;
+    sel.after(other);
+    sel.addEventListener('change', () => { other.hidden = sel.value !== OTHER; if (!other.hidden) other.focus(); });
+  }
+  const keep = sel.value;
+  sel.innerHTML = `<option value="">— Select —</option>` + people.list.map(m => `<option value="${esc(m.id)}">${esc(m.name)}</option>`).join('')
+    + `<option value="${OTHER}">Other (type a name)…</option>`;
+  if (keep) sel.value = keep;
+  return other;
+}
+/* the chosen person of a <select data-person name="…"> as { name, id } (id is '' for "Other" / nothing chosen) */
+export function person(name, root = document) {
+  const sel = $(`[name="${name}"]`, root); if (!sel) return { name: '', id: '' };
+  if (sel.value === OTHER) return { name: (sel.parentElement.querySelector('.person-other')?.value || '').trim(), id: '' };
+  const m = sel.value && people.list.find(x => x.id === sel.value);
+  return m ? { name: m.name, id: m.id } : { name: '', id: '' };
+}
+/* show a stored part: by id; else by exact (case-insensitive) name of a member; else keep the old text under "Other" */
+export function setPerson(name, text, id, root = document) {
+  const sel = $(`[name="${name}"]`, root); if (!sel) return;
+  const other = preparePerson(sel);
+  const t = String(text ?? '').trim();
+  const m = (id && people.list.find(x => x.id === id)) || (t && people.list.find(x => x.name.toLowerCase() === t.toLowerCase()));
+  if (m) { sel.value = m.id; other.value = ''; }
+  else if (t) { sel.value = OTHER; other.value = t; }
+  else { sel.value = ''; other.value = ''; }
+  other.hidden = sel.value !== OTHER;
+}
+export function initPersons(root = document) { $$('select[data-person]', root).forEach(preparePerson); }
+
 export function startAdmin(cfg) {
   const noun = cfg.noun, nouns = cfg.nouns || cfg.noun + 's', Noun = noun[0].toUpperCase() + noun.slice(1);
   document.title = cfg.title;
@@ -157,7 +204,7 @@ export function startAdmin(cfg) {
   $('#logoutBtn').onclick = () => signOut(auth);
   onAuthStateChanged(auth, async user => {
     if (!user) { state.schedules = []; go('login'); return; }
-    if (await busy(loadSchedules)) go('home');
+    if (await busy(async () => { await loadSchedules(); await loadPeople(); })) { initPersons(); go('home'); }
   });
 
   /* ═════ HOME ═════ */
@@ -279,6 +326,7 @@ export function startAdmin(cfg) {
     }
     $('#itemTitle').textContent = lock ? `View ${noun}` : itemId ? `Edit ${noun}` : `Add ${noun}`;
     $$('#form input').forEach(i => { i.readOnly = lock; });
+    $$('#form select').forEach(i => { i.disabled = lock; });
     $$('#form button').forEach(b => { b.hidden = lock; });
     $('#itemSave').hidden = lock; $('#itemCancel').textContent = lock ? 'Back' : 'Cancel';
     state.dirty = false; go('item');

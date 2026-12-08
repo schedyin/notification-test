@@ -14,7 +14,25 @@ Deployed on Vercel (root directory = repo root).
 | Midweek | `midweek_schedule` | `weeks` | `meta_data/midweek_updates` |
 | Sunday | `sunday_schedule` | `meetings` | `meta_data/sunday_updates` |
 | Field service | `field_service_schedule` | `days` | `meta_data/field_service_updates` |
+| Members | `members` (+ `users`) | – | `meta_data/members_updates` |
 
 All pages use the same Firebase email/password login. Vercel env vars: `FIREBASE_SERVICE_ACCOUNT`, `ADMIN_EMAILS`.
 Firestore rules live in the CongSchedy repo (`firestore.rules`); the admin emails there must match `ADMIN_EMAILS`.
 Deploy the updated rules before using the Sunday and Field service pages.
+
+## Members, linking and families (`members.html`)
+
+* **Members** – add / edit / delete. Each save is one transaction (member doc + change-log entry + version bump).
+* **Signed-up users** – everyone who signed in to the app (`users/{uid}`, written by the app). Link an email to a member here,
+  or from *Edit member > Linked email*. One email per member. The app then shows that member's meeting parts to that person.
+* **Families** – create a family from a set of members. The family name is copied onto each member (`familyId`, `family`),
+  so the app gets it through the normal members sync. A person sees their own parts and their family's.
+
+## Who-does-what dropdowns (`midweek.html`, `sunday.html`)
+
+Every "who" field is a dropdown of Members, with **Other (type a name)** for a visiting speaker or someone not in Members.
+A part is saved as the name plus `<field>Id` (the member id). Schedules saved before this change still open: a typed name that
+matches a member (ignoring case) is pre-selected, anything else stays under *Other*, and nothing is lost.
+Members are read once when you sign in; reload the page after adding a member.
+
+Deploy the updated `firestore.rules` (new `users/` block) from the CongSchedy repo before using the *Signed-up users* tab.

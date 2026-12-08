@@ -13,12 +13,14 @@
 
 <script type="module">
 /* Members admin. The app shows these on More > Members.
-   members/{id}                 name, role, group
+   members/{id}                 name, role, group, familyId?, family?   (family name is copied onto each member, so the app needs no extra read)
+   users/{uid}                  email, displayName, createdAt, memberId?  written by the app when someone signs in; memberId is set here
    meta_data/members_updates    version, oldestVersion, changes[] (last 50) – phones read only this on app open.
-   Every write (member doc + log entry + version bump) is one transaction. Layout + rules: docs/MIDWEEK_SYNC.md in the CongSchedy repo. */
+   Every member write (member docs + log entries + version bump) is one transaction. A family is just the members that share a familyId:
+   creating / renaming / deleting one rewrites those member docs, so phones pick it up through the same change log. */
 import { initializeApp } from "https://www.gstatic.com/firebasejs/10.14.1/firebase-app.js";
 import { getAuth, signInWithEmailAndPassword, signOut, onAuthStateChanged } from "https://www.gstatic.com/firebasejs/10.14.1/firebase-auth.js";
-import { getFirestore, collection, doc, getDocs, runTransaction } from "https://www.gstatic.com/firebasejs/10.14.1/firebase-firestore.js";
+import { getFirestore, collection, doc, getDocs, runTransaction, writeBatch, deleteField } from "https://www.gstatic.com/firebasejs/10.14.1/firebase-firestore.js";
 
 const firebaseConfig = {
   apiKey: "AIzaSyDq-NkomNItBZorK7GQqvcFwSvFB5oHMaA",
@@ -34,7 +36,8 @@ const META = doc(db, 'meta_data', 'members_updates'), KEEP_CHANGES = 50;
 
 const $ = (s, r = document) => r.querySelector(s);
 const esc = s => String(s ?? '').replace(/[&<>"']/g, c => ({ '&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;' }[c]));
-const state = { members: [], editing: null };
+const byName = (a, b) => (a.name || '').toLowerCase().localeCompare((b.name || '').toLowerCase());
+const state = { members: [], users: [], usersError: false, tab: 'members', editing: null, editingFamily: null };
 const nav = [['index.html','Notifications'],['midweek.html','Midweek'],['sunday.html','Sunday'],['field-service.html','Field service'],['members.html','Members',true]];
 
 $('#app').innerHTML = `
@@ -50,9 +53,27 @@ $('#app').innerHTML = `
   <section class="screen" id="home" hidden>
     <div class="top"><h1>Members</h1><button class="ghost small" id="logoutBtn">Sign out</button></div>
     <div class="row" style="margin:0 0 14px">${nav.map(([h, l, cur]) => `<a class="chip" style="text-decoration:none;padding:6px 12px;${cur ? 'background:var(--primary);color:var(--on-primary)' : ''}" href="${h}">${l}</a>`).join('')}</div>
-    <button class="primary big" id="addBtn">+ Add a member</button>
-    <div id="empty" class="empty">No members yet. Tap “Add a member”.</div>
-    <div id="list" style="margin-top:16px"></div>
+    <div class="row tabs" id="tabs"></div>
+
+    <div id="paneMembers">
+      <button class="primary big" id="addBtn">+ Add a member</button>
+      <div id="empty" class="empty">No members yet. Tap “Add a member”.</div>
+      <div id="list" style="margin-top:16px"></div>
+    </div>
+
+    <div id="paneFamilies" hidden>
+      <button class="primary big" id="addFamilyBtn">+ Create a family</button>
+      <p class="hint" style="margin-top:10px">A family is a set of members. In the app, each person sees their own and their family’s meeting parts.</p>
+      <div id="famEmpty" class="empty">No families yet.</div>
+      <div id="famList" style="margin-top:6px"></div>
+    </div>
+
+    <div id="paneUsers" hidden>
+      <p class="hint">People who signed in to the app. Link each one to their member entry so the app knows whose parts to show them.</p>
+      <div class="row" style="margin-bottom:12px"><button class="ghost small" id="reloadUsers">Refresh list</button></div>
+      <div id="usersEmpty" class="empty">Nobody has signed in yet.</div>
+      <div id="usersList"></div>
+    </div>
   </section>
 
   <section class="screen" id="item" hidden>
@@ -63,12 +84,23 @@ $('#app').innerHTML = `
         <label class="f"><span>Role (optional, e.g. Elder)</span><input name="role" autocomplete="off"></label>
         <label class="f"><span>Group (optional)</span><input name="group" autocomplete="off"></label>
       </div>
-      <p class="hint" style="margin:0">Members can be read by anyone with the app. Don't enter phone numbers or other private details.</p>
+      <label class="f"><span>Family (optional – create families on the Families tab)</span><select name="familyId"></select></label>
+      <label class="f"><span>Linked email (people who signed in to the app)</span><select name="linkedUser"></select></label>
+      <p class="hint" style="margin:0">Members can be read by anyone with the app. Don't enter phone numbers or other private details. Emails are never shown in the app.</p>
     </div></form>
     <div class="bar"><div class="in"><button type="button" class="ghost" id="itemCancel">Cancel</button><button type="button" class="primary" id="itemSave">Save member</button></div></div>
+  </section>
+
+  <section class="screen" id="family" hidden>
+    <div class="top"><button class="icon" id="famBack" aria-label="Back">←</button><h1 id="famTitle">Create family</h1></div>
+    <div class="card grid">
+      <label class="f"><span>Family name *</span><input name="famName" autocomplete="off" placeholder="e.g. Kumar family"></label>
+      <div><div class="hint" style="margin:0 0 4px">Members of this family</div><div id="famChecks"></div></div>
+    </div>
+    <div class="bar"><div class="in"><button type="button" class="ghost" id="famCancel">Cancel</button><button type="button" class="primary" id="famSave">Save family</button></div></div>
   </section>`;
 
-function toast(msg) { const t = $('#toast'); t.textContent = msg; t.classList.add('show'); clearTimeout(toast._t); toast._t = setTimeout(() => t.classList.remove('show'), 2200); }
+function toast(msg) { const t = $('#toast'); t.textContent = msg; t.classList.add('show'); clearTimeout(toast._t); toast._t = setTimeout(() => t.classList.remove('show'), 2400); }
 async function busy(fn) {
   $('#busy').hidden = false;
   try { await fn(); return true; }
@@ -76,54 +108,134 @@ async function busy(fn) {
   finally { $('#busy').hidden = true; }
 }
 function go(screen) {
-  ['login', 'home', 'item'].forEach(id => { $('#' + id).hidden = id !== screen; });
+  ['login', 'home', 'item', 'family'].forEach(id => { $('#' + id).hidden = id !== screen; });
   window.scrollTo(0, 0);
   if (screen === 'home') render();
 }
 
-/* the one write path: member doc + log entry + version bump, atomically */
-async function commit({ set, remove }) {
-  const id = (set?.id) || remove;
+/* the one member write path: member docs + log entries + version bump, atomically */
+async function commit({ sets = [], removes = [] }) {
+  if (!sets.length && !removes.length) return;
+  if (sets.length + removes.length + 1 > 500) throw new Error('Too many members for one transaction');
   await runTransaction(db, async tx => {
     const m = await tx.get(META);                                   // all reads before writes
     const meta = m.exists() ? m.data() : { version: 0, changes: [] };
     let v = meta.version || 0;
-    const changes = [...(meta.changes || []), { v: ++v, action: remove ? 'deleted' : 'updated', memberId: id }].slice(-KEEP_CHANGES);
-    if (set) { const { id: _i, ...fields } = set; tx.set(doc(db, 'members', id), fields); }
-    else tx.delete(doc(db, 'members', id));
-    tx.set(META, { version: v, oldestVersion: changes[0].v, changes });
+    const changes = [...(meta.changes || [])];
+    sets.forEach(({ id, ...fields }) => { tx.set(doc(db, 'members', id), fields); changes.push({ v: ++v, action: 'updated', memberId: id }); });
+    removes.forEach(id => { tx.delete(doc(db, 'members', id)); changes.push({ v: ++v, action: 'deleted', memberId: id }); });
+    const kept = changes.slice(-KEEP_CHANGES);
+    tx.set(META, { version: v, oldestVersion: kept[0].v, changes: kept });
   });
 }
+const clean = m => { const o = { id: m.id, name: m.name, role: m.role || '', group: m.group || '' }; if (m.familyId) { o.familyId = m.familyId; o.family = m.family || ''; } return o; };
+function applyLocal(sets, removes) {
+  const ids = new Set([...sets.map(s => s.id), ...removes]);
+  state.members = [...state.members.filter(x => !ids.has(x.id)), ...sets].sort(byName);
+}
 
-async function load() {
+/* link / unlink a signed-in user to a member (memberId lives on users/{uid}, which only that user and admins can read) */
+async function setLink(uid, memberId) {
+  const batch = writeBatch(db);
+  const others = memberId ? state.users.filter(u => u.memberId === memberId && u.id !== uid) : [];
+  others.forEach(u => batch.update(doc(db, 'users', u.id), { memberId: deleteField() }));   // one email per member
+  batch.update(doc(db, 'users', uid), { memberId: memberId || deleteField() });
+  await batch.commit();
+  others.forEach(u => { delete u.memberId; });
+  const u = state.users.find(x => x.id === uid); if (u) { if (memberId) u.memberId = memberId; else delete u.memberId; }
+}
+
+async function loadMembers() {
   const snap = await getDocs(collection(db, 'members'));
-  state.members = snap.docs.map(d => ({ id: d.id, ...d.data() }));
-  state.members.sort((a, b) => (a.name || '').toLowerCase().localeCompare((b.name || '').toLowerCase()));
+  state.members = snap.docs.map(d => ({ id: d.id, ...d.data() })).sort(byName);
+}
+async function loadUsers() {
+  try {
+    const snap = await getDocs(collection(db, 'users'));
+    state.users = snap.docs.map(d => ({ id: d.id, ...d.data() })).sort((a, b) => (a.email || '').localeCompare(b.email || ''));
+    state.usersError = false;
+  } catch (e) { console.error(e); state.users = []; state.usersError = true; }   // rules for users/ not deployed yet
 }
 
+const families = () => {
+  const map = new Map();
+  state.members.forEach(m => {
+    if (!m.familyId) return;
+    if (!map.has(m.familyId)) map.set(m.familyId, { id: m.familyId, name: m.family || 'Family', members: [] });
+    map.get(m.familyId).members.push(m);
+  });
+  return [...map.values()].sort(byName);
+};
+const nameOf = id => state.members.find(m => m.id === id)?.name || 'a member';
+const userLabel = u => (u.email || '(no email)') + (u.displayName ? ` (${u.displayName})` : '');
+const linkedUser = memberId => state.users.find(u => u.memberId === memberId);
+
+/* ── render ── */
 function render() {
+  const fams = families();
+  $('#tabs').innerHTML = [['members', `Members (${state.members.length})`], ['families', `Families (${fams.length})`], ['users', `Signed-up users (${state.users.length})`]]
+    .map(([k, l]) => `<button type="button" class="small ${state.tab === k ? 'on' : ''}" data-tab="${k}">${l}</button>`).join('');
+  $('#paneMembers').hidden = state.tab !== 'members'; $('#paneFamilies').hidden = state.tab !== 'families'; $('#paneUsers').hidden = state.tab !== 'users';
+
   $('#empty').hidden = state.members.length > 0;
-  $('#list').innerHTML = state.members.map(m => `
-    <div class="card item" data-id="${m.id}">
-      <div class="main" data-act="edit"><div class="t">${esc(m.name)}</div><div class="m">${esc([m.role, m.group].filter(Boolean).join(' · ') || 'No details')}</div></div>
+  $('#list').innerHTML = state.members.map(m => {
+    const u = linkedUser(m.id);
+    const meta = [m.role, m.group, m.family && `Family: ${m.family}`, u && `✉ ${u.email}`].filter(Boolean).join(' · ') || 'No details';
+    return `<div class="card item" data-id="${m.id}">
+      <div class="main" data-act="edit"><div class="t">${esc(m.name)}</div><div class="m">${esc(meta)}</div></div>
       <div class="btns"><button class="ghost small" data-act="edit">Edit</button><button class="danger small" data-act="delete">Delete</button></div>
+    </div>`;
+  }).join('');
+
+  $('#famEmpty').hidden = fams.length > 0;
+  $('#famList').innerHTML = fams.map(f => `
+    <div class="card item" data-fid="${f.id}">
+      <div class="main" data-act="editFamily"><div class="t">${esc(f.name)}</div><div class="m">${esc(f.members.map(m => m.name).join(', '))}</div></div>
+      <div class="btns"><button class="ghost small" data-act="editFamily">Edit</button><button class="danger small" data-act="deleteFamily">Delete</button></div>
     </div>`).join('');
+
+  $('#usersEmpty').hidden = state.users.length > 0;
+  $('#usersEmpty').textContent = state.usersError ? 'Couldn’t load signed-up users. Deploy the updated firestore.rules (users/ block), then refresh.' : 'Nobody has signed in yet.';
+  $('#usersList').innerHTML = state.users.map(u => {
+    const opts = `<option value="">— Choose a member —</option>` + state.members.map(m => {
+      const other = linkedUser(m.id); const taken = other && other.id !== u.id;
+      return `<option value="${m.id}" ${u.memberId === m.id ? 'selected' : ''}>${esc(m.name)}${taken ? ' — now ' + esc(other.email) : ''}</option>`;
+    }).join('');
+    return `<div class="card user" data-uid="${u.id}">
+      <div class="t" style="font-weight:700">${esc(u.email || '(no email)')}</div>
+      <div class="m" style="color:var(--muted);font-size:.9rem">${esc([u.displayName, u.memberId ? 'Linked to ' + nameOf(u.memberId) : 'Not linked'].filter(Boolean).join(' · '))}</div>
+      <div class="linkrow"><select>${opts}</select><button class="primary small" data-act="link">${u.memberId ? 'Change' : 'Link'}</button>${u.memberId ? '<button class="danger small" data-act="unlink">Unlink</button>' : ''}</div>
+    </div>`;
+  }).join('');
 }
 
+/* ── login ── */
 $('#loginBtn').onclick = async () => {
   try { await signInWithEmailAndPassword(auth, $('#email').value.trim(), $('#password').value); }
   catch (e) { toast('Sign-in failed'); }
 };
 $('#logoutBtn').onclick = () => signOut(auth);
 onAuthStateChanged(auth, async user => {
-  if (!user) { state.members = []; go('login'); return; }
-  if (await busy(load)) go('home');
+  if (!user) { state.members = []; state.users = []; go('login'); return; }
+  if (await busy(async () => { await loadMembers(); await loadUsers(); })) go('home');
 });
 
+$('#tabs').addEventListener('click', e => { const t = e.target.closest('[data-tab]')?.dataset.tab; if (t) { state.tab = t; render(); } });
+$('#reloadUsers').onclick = async () => { if (await busy(loadUsers)) { render(); toast('Refreshed'); } };
+
+/* ── member form ── */
 function openItem(id) {
   state.editing = id;
   const m = state.members.find(x => x.id === id) || {};
   $('[name="name"]').value = m.name || ''; $('[name="role"]').value = m.role || ''; $('[name="group"]').value = m.group || '';
+  $('[name="familyId"]').innerHTML = `<option value="">None</option>` + families().map(f => `<option value="${f.id}">${esc(f.name)}</option>`).join('');
+  $('[name="familyId"]').value = m.familyId || '';
+  const mine = id && linkedUser(id);
+  const ls = $('[name="linkedUser"]');
+  ls.disabled = state.usersError;
+  ls.innerHTML = state.usersError ? `<option value="">Deploy the updated firestore.rules to use this</option>`
+    : `<option value="">— Not linked —</option>` + state.users.map(u => `<option value="${u.id}">${esc(userLabel(u))}${u.memberId && u.memberId !== id ? ' — linked to ' + esc(nameOf(u.memberId)) : ''}</option>`).join('');
+  ls.value = mine ? mine.id : '';
   $('#itemTitle').textContent = id ? 'Edit member' : 'Add member';
   go('item'); $('[name="name"]').focus();
 }
@@ -135,11 +247,52 @@ $('#itemSave').onclick = async () => {
   if (!name) { toast('Enter the name'); $('[name="name"]').focus(); return; }
   const id = state.editing || doc(collection(db, 'members')).id;
   const member = { id, name, role: $('[name="role"]').value.trim(), group: $('[name="group"]').value.trim() };
-  if (!await busy(() => commit({ set: member }))) return;
-  state.members = [...state.members.filter(x => x.id !== id), member].sort((a, b) => a.name.toLowerCase().localeCompare(b.name.toLowerCase()));
+  const fam = families().find(f => f.id === $('[name="familyId"]').value);
+  if (fam) { member.familyId = fam.id; member.family = fam.name; }
+  if (!await busy(() => commit({ sets: [member] }))) return;
+  applyLocal([member], []);
+
+  if (!state.usersError) {                                           // email link: a second, separate write (users/ is not part of the synced data)
+    const want = $('[name="linkedUser"]').value, had = linkedUser(id)?.id || '';
+    if (want !== had) {
+      if (!await busy(() => setLink(want || had, want ? id : null))) { state.editing = null; go('home'); toast('Member saved, but the email link failed'); return; }
+    }
+  }
   state.editing = null; go('home'); toast('Member saved');
 };
 
+/* ── families ── */
+function openFamily(fid) {
+  state.editingFamily = fid;
+  const f = families().find(x => x.id === fid);
+  $('[name="famName"]').value = f?.name || '';
+  $('#famChecks').innerHTML = state.members.map(m => {
+    const elsewhere = m.familyId && m.familyId !== fid ? ` <small>(now in ${esc(m.family || 'another family')})</small>` : '';
+    return `<label class="check"><input type="checkbox" value="${m.id}" ${m.familyId && m.familyId === fid ? 'checked' : ''}><span>${esc(m.name)}${elsewhere}</span></label>`;
+  }).join('') || '<div class="empty">Add members first.</div>';
+  $('#famTitle').textContent = fid ? 'Edit family' : 'Create family';
+  go('family'); $('[name="famName"]').focus();
+}
+$('#addFamilyBtn').onclick = () => openFamily(null);
+$('#famBack').onclick = $('#famCancel').onclick = () => { state.editingFamily = null; go('home'); };
+
+$('#famSave').onclick = async () => {
+  const name = $('[name="famName"]').value.trim();
+  if (!name) { toast('Enter the family name'); $('[name="famName"]').focus(); return; }
+  const picked = new Set([...document.querySelectorAll('#famChecks input:checked')].map(i => i.value));
+  if (!picked.size) { toast('Pick at least one member'); return; }
+  const fid = state.editingFamily || doc(collection(db, 'members')).id;
+  const sets = [];
+  state.members.forEach(m => {
+    if (picked.has(m.id)) { if (m.familyId !== fid || m.family !== name) sets.push(clean({ ...m, familyId: fid, family: name })); }    // added, renamed, or moved here from another family
+    else if (m.familyId === fid) { const { familyId, family, ...rest } = m; sets.push(clean(rest)); }                                 // taken out
+  });
+  if (!sets.length) { state.editingFamily = null; go('home'); return; }
+  if (!await busy(() => commit({ sets }))) return;
+  applyLocal(sets, []); state.editingFamily = null; go('home'); toast('Family saved');
+};
+
+/* ── lists ── */
 $('#list').addEventListener('click', async e => {
   const act = e.target.closest('[data-act]')?.dataset.act, id = e.target.closest('.item')?.dataset.id;
   if (!act || !id) return;
@@ -147,9 +300,37 @@ $('#list').addEventListener('click', async e => {
   if (act === 'delete') {
     const m = state.members.find(x => x.id === id);
     if (!m || !confirm(`Delete “${m.name}”? This cannot be undone.`)) return;
-    if (!await busy(() => commit({ remove: id }))) return;
-    state.members = state.members.filter(x => x.id !== id); render(); toast('Member deleted');
+    const unlink = state.users.filter(u => u.memberId === id);
+    if (!await busy(async () => {
+      await commit({ removes: [id] });
+      if (unlink.length) { const b = writeBatch(db); unlink.forEach(u => b.update(doc(db, 'users', u.id), { memberId: deleteField() })); await b.commit(); unlink.forEach(u => { delete u.memberId; }); }
+    })) return;
+    applyLocal([], [id]); render(); toast('Member deleted');
   }
+});
+
+$('#famList').addEventListener('click', async e => {
+  const act = e.target.closest('[data-act]')?.dataset.act, fid = e.target.closest('.item')?.dataset.fid;
+  if (!act || !fid) return;
+  if (act === 'editFamily') openFamily(fid);
+  if (act === 'deleteFamily') {
+    const f = families().find(x => x.id === fid);
+    if (!f || !confirm(`Delete the family “${f.name}”? The members stay; only the family grouping is removed.`)) return;
+    const sets = f.members.map(({ familyId, family, ...rest }) => clean(rest));
+    if (!await busy(() => commit({ sets }))) return;
+    applyLocal(sets, []); render(); toast('Family deleted');
+  }
+});
+
+$('#usersList').addEventListener('click', async e => {
+  const act = e.target.closest('[data-act]')?.dataset.act, card = e.target.closest('.user'); if (!act || !card) return;
+  const uid = card.dataset.uid;
+  if (act === 'link') {
+    const mid = $('select', card).value; if (!mid) { toast('Choose a member'); return; }
+    if (!await busy(() => setLink(uid, mid))) return;
+    render(); toast('Linked');
+  }
+  if (act === 'unlink') { if (!await busy(() => setLink(uid, null))) return; render(); toast('Unlinked'); }
 });
 </script>
 </body>

@@ -12,24 +12,24 @@
 <div id="busy" hidden>Saving…</div>
 
 <script type="module">
-import { startAdmin, $, $$, val, num, setField, markDirty } from './schedule-admin.js';
+import { startAdmin, $, $$, val, num, setField, markDirty, person, setPerson, initPersons } from './schedule-admin.js';
 
 /* Repeatable parts (ministry, living). The rest of the form is plain fields. */
 const KINDS = {
-  ministry: { list: '#ministryList', fields: ['title', 'minutes', 'conductor', 'assistant'], html: () => `
+  ministry: { list: '#ministryList', fields: ['title', 'minutes', 'conductor', 'assistant'], people: ['conductor', 'assistant'], html: () => `
     <div class="grid"><div class="grid two">
       <label class="f"><span>Title</span><input name="title" autocomplete="off"></label>
       <label class="f"><span>Time (minutes)</span><input name="minutes" type="number" min="1" inputmode="numeric"></label></div>
     <div class="grid two">
-      <label class="f"><span>Conductor name</span><input name="conductor" autocomplete="off"></label>
-      <label class="f"><span>Assistant name (optional)</span><input name="assistant" autocomplete="off"></label></div></div>` },
-  living: { list: '#livingList', fields: ['title', 'minutes', 'conductor', 'roving'], html: () => `
+      <label class="f"><span>Conductor</span><select data-person name="conductor"></select></label>
+      <label class="f"><span>Assistant (optional)</span><select data-person name="assistant"></select></label></div></div>` },
+  living: { list: '#livingList', fields: ['title', 'minutes', 'conductor', 'roving'], people: ['conductor', 'roving'], html: () => `
     <div class="grid"><div class="grid two">
       <label class="f"><span>Title</span><input name="title" autocomplete="off"></label>
       <label class="f"><span>Time (minutes)</span><input name="minutes" type="number" min="1" inputmode="numeric"></label></div>
     <div class="grid two">
-      <label class="f"><span>Conductor name</span><input name="conductor" autocomplete="off"></label>
-      <label class="f"><span>Roving person name</span><input name="roving" autocomplete="off"></label></div></div>` },
+      <label class="f"><span>Conductor</span><select data-person name="conductor"></select></label>
+      <label class="f"><span>Roving person</span><select data-person name="roving"></select></label></div></div>` },
 };
 
 function addPart(kind, values = {}) {
@@ -37,7 +37,10 @@ function addPart(kind, values = {}) {
   card.className = 'card part';
   card.innerHTML = `<div class="card-head"><span class="num"></span><span class="card-title">Part</span><button type="button" class="rm">Remove</button></div>${k.html()}`;
   list.appendChild(card);
-  k.fields.forEach(n => { if (values[n] != null) $(`[name="${n}"]`, card).value = values[n]; });
+  k.fields.forEach(n => {
+    if (k.people.includes(n)) setPerson(n, values[n], values[n + 'Id'], card);
+    else if (values[n] != null) $(`[name="${n}"]`, card).value = values[n];
+  });
   $('.rm', card).onclick = () => { card.remove(); renumber(); markDirty(); };
   renumber(); return card;
 }
@@ -48,26 +51,34 @@ function renumber() {
 }
 
 function collect() {
-  const parts = kind => $$('.part', $(KINDS[kind].list)).map(p => Object.fromEntries(KINDS[kind].fields.map(n => [n, n === 'minutes' ? num(n, p) : val(n, p)])));
+  /* a person field is saved as its name plus <key>Id (the member id) */
+  const who = (field, key, root) => { const p = person(field, root); return { [key]: p.name, [key + 'Id']: p.id }; };
+  const parts = kind => $$('.part', $(KINDS[kind].list)).map(p => {
+    const o = {};
+    KINDS[kind].fields.forEach(n => { if (KINDS[kind].people.includes(n)) Object.assign(o, who(n, n, p)); else o[n] = n === 'minutes' ? num(n, p) : val(n, p); });
+    return o;
+  });
   return {
     date: val('date'), chapters: val('chapters'),
-    opening: { chairman: val('chairman'), song: num('openingSong'), prayer: val('openingPrayer') },
-    treasures: { talk: { title: val('talkTitle'), conductor: val('talkConductor') }, gems: { conductor: val('gemsConductor'), roving: val('gemsRoving') }, reading: { reader: val('readingReader') } },
+    opening: { ...who('chairman', 'chairman'), song: num('openingSong'), ...who('openingPrayer', 'prayer') },
+    treasures: { talk: { title: val('talkTitle'), ...who('talkConductor', 'conductor') }, gems: { ...who('gemsConductor', 'conductor'), ...who('gemsRoving', 'roving') }, reading: who('readingReader', 'reader') },
     ministry: parts('ministry'),
-    living: { song: num('livingSong'), parts: parts('living'), bibleStudy: { conductor: val('bsConductor'), reader: val('bsReader'), roving: val('bsRoving') } },
-    closing: { song: num('closingSong'), prayer: val('closingPrayer') },
+    living: { song: num('livingSong'), parts: parts('living'), bibleStudy: { ...who('bsConductor', 'conductor'), ...who('bsReader', 'reader'), ...who('bsRoving', 'roving') } },
+    closing: { song: num('closingSong'), ...who('closingPrayer', 'prayer') },
   };
 }
 
 function fill(d = {}) {
   const set = setField;
+  const who = (field, o, key) => setPerson(field, o?.[key], o?.[key + 'Id']);
+  initPersons();
   set('date', d.date); set('chapters', d.chapters);
-  set('chairman', d.opening?.chairman); set('openingSong', d.opening?.song); set('openingPrayer', d.opening?.prayer);
-  set('talkTitle', d.treasures?.talk?.title); set('talkConductor', d.treasures?.talk?.conductor);
-  set('gemsConductor', d.treasures?.gems?.conductor); set('gemsRoving', d.treasures?.gems?.roving);
-  set('readingReader', d.treasures?.reading?.reader); set('livingSong', d.living?.song);
-  set('bsConductor', d.living?.bibleStudy?.conductor); set('bsReader', d.living?.bibleStudy?.reader); set('bsRoving', d.living?.bibleStudy?.roving);
-  set('closingSong', d.closing?.song); set('closingPrayer', d.closing?.prayer);
+  who('chairman', d.opening, 'chairman'); set('openingSong', d.opening?.song); who('openingPrayer', d.opening, 'prayer');
+  set('talkTitle', d.treasures?.talk?.title); who('talkConductor', d.treasures?.talk, 'conductor');
+  who('gemsConductor', d.treasures?.gems, 'conductor'); who('gemsRoving', d.treasures?.gems, 'roving');
+  who('readingReader', d.treasures?.reading, 'reader'); set('livingSong', d.living?.song);
+  who('bsConductor', d.living?.bibleStudy, 'conductor'); who('bsReader', d.living?.bibleStudy, 'reader'); who('bsRoving', d.living?.bibleStudy, 'roving');
+  set('closingSong', d.closing?.song); who('closingPrayer', d.closing, 'prayer');
   [['ministry', d.ministry], ['living', d.living?.parts]].forEach(([kind, arr]) => {
     $(KINDS[kind].list).innerHTML = ''; (arr?.length ? arr : [{}]).forEach(v => addPart(kind, v));
   });
@@ -91,20 +102,20 @@ startAdmin({
         <label class="f"><span>Weekly Bible reading (e.g. సామెతలు 4-6)</span><input name="chapters" autocomplete="off"></label>
       </div></div>
       <div class="section"><h2>Opening</h2><hr><div class="card"><div class="grid">
-        <label class="f"><span>Chairman name</span><input name="chairman" autocomplete="off"></label>
+        <label class="f"><span>Chairman</span><select data-person name="chairman"></select></label>
         <div class="grid two">
           <label class="f"><span>Song number</span><input name="openingSong" type="number" min="1" inputmode="numeric"></label>
-          <label class="f"><span>Opening prayer</span><input name="openingPrayer" autocomplete="off"></label>
+          <label class="f"><span>Opening prayer</span><select data-person name="openingPrayer"></select></label>
         </div></div></div></div>
       <div class="section teal"><h2>దేవుని వాక్యంలో ఉన్న సంపద</h2><p class="hint">Treasures from God's Word · 3 fixed parts, no time needed</p><hr>
         <div class="card"><div class="card-head"><span class="num">1</span><span class="card-title">Talk</span><span class="tag">fixed</span></div><div class="grid two">
           <label class="f"><span>Title</span><input name="talkTitle" autocomplete="off"></label>
-          <label class="f"><span>Conductor name</span><input name="talkConductor" autocomplete="off"></label></div></div>
+          <label class="f"><span>Conductor</span><select data-person name="talkConductor"></select></label></div></div>
         <div class="card"><div class="card-head"><span class="num">2</span><span class="card-title">Spiritual gems</span><span class="tag">fixed</span></div><div class="grid two">
-          <label class="f"><span>Conductor name</span><input name="gemsConductor" autocomplete="off"></label>
-          <label class="f"><span>Roving person name</span><input name="gemsRoving" autocomplete="off"></label></div></div>
+          <label class="f"><span>Conductor</span><select data-person name="gemsConductor"></select></label>
+          <label class="f"><span>Roving person</span><select data-person name="gemsRoving"></select></label></div></div>
         <div class="card"><div class="card-head"><span class="num">3</span><span class="card-title">Bible reading</span><span class="tag">fixed</span></div>
-          <label class="f"><span>Conductor (reader) name</span><input name="readingReader" autocomplete="off"></label></div>
+          <label class="f"><span>Reader</span><select data-person name="readingReader"></select></label></div>
       </div>
       <div class="section amber"><h2>చక్కగా సువార్త ప్రకటిద్దాం</h2><p class="hint">Apply yourself to the field ministry · title, time and conductors</p><hr>
         <div class="list" id="ministryList" data-count="1"></div><button type="button" class="add" id="addMinistry">+ Add part</button></div>
@@ -112,14 +123,14 @@ startAdmin({
         <div class="card"><label class="f"><span>Song number</span><input name="livingSong" type="number" min="1" inputmode="numeric"></label></div>
         <div class="list" id="livingList" data-count="1"></div><button type="button" class="add" id="addLiving">+ Add part</button>
         <div class="card" style="margin-top:12px"><div class="card-head"><span class="num" id="bsNum">·</span><span class="card-title">Congregation Bible study</span><span class="tag">fixed</span></div><div class="grid">
-          <label class="f"><span>Conductor name</span><input name="bsConductor" autocomplete="off"></label>
+          <label class="f"><span>Conductor</span><select data-person name="bsConductor"></select></label>
           <div class="grid two">
-            <label class="f"><span>Reader name</span><input name="bsReader" autocomplete="off"></label>
-            <label class="f"><span>Roving person name</span><input name="bsRoving" autocomplete="off"></label></div></div></div>
+            <label class="f"><span>Reader</span><select data-person name="bsReader"></select></label>
+            <label class="f"><span>Roving person</span><select data-person name="bsRoving"></select></label></div></div></div>
       </div>
       <div class="section"><h2>Closing</h2><hr><div class="card"><div class="grid two">
         <label class="f"><span>Song number</span><input name="closingSong" type="number" min="1" inputmode="numeric"></label>
-        <label class="f"><span>Closing prayer</span><input name="closingPrayer" autocomplete="off"></label></div></div></div>
+        <label class="f"><span>Closing prayer</span><select data-person name="closingPrayer"></select></label></div></div></div>
     
   `,
   setup() {

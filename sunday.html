@@ -12,7 +12,7 @@
 <div id="busy" hidden>Saving…</div>
 
 <script type="module">
-import { startAdmin, val, setField } from './schedule-admin.js';
+import { startAdmin, val, setField, person, setPerson, initPersons } from './schedule-admin.js';
 
 startAdmin({
   title: 'Sunday schedules', adminTitle: 'Sunday admin',
@@ -28,33 +28,38 @@ startAdmin({
   formHtml: `
       <div class="card"><div class="grid two">
         <label class="f"><span>Meeting date *</span><input type="date" name="date"></label>
-        <label class="f"><span>Chairman name</span><input name="chairman" autocomplete="off"></label>
+        <label class="f"><span>Chairman</span><select data-person name="chairman"></select></label>
       </div></div>
       <div class="section teal"><h2>బహిరంగ ప్రసంగం</h2><p class="hint">Public talk · 30 min</p><hr>
         <div class="card"><div class="grid">
           <label class="f"><span>Talk title</span><input name="talkTitle" autocomplete="off"></label>
           <div class="grid two">
-            <label class="f"><span>Speaker name</span><input name="speaker" autocomplete="off"></label>
+            <label class="f"><span>Speaker</span><select data-person name="speaker"></select></label>
             <label class="f"><span>Speaker's congregation</span><input name="congregation" autocomplete="off"></label></div></div></div>
       </div>
       <div class="section crimson"><h2>కావలికోట అధ్యయనం</h2><p class="hint">Watchtower Study · 60 min · reader and two roving mics, no conductor</p><hr>
         <div class="card"><div class="grid">
-          <label class="f"><span>Reader name</span><input name="reader" autocomplete="off"></label>
+          <label class="f"><span>Reader</span><select data-person name="reader"></select></label>
           <div class="grid two">
-            <label class="f"><span>Roving person 1</span><input name="roving1" autocomplete="off"></label>
-            <label class="f"><span>Roving person 2</span><input name="roving2" autocomplete="off"></label></div></div></div>
+            <label class="f"><span>Roving person 1</span><select data-person name="roving1"></select></label>
+            <label class="f"><span>Roving person 2</span><select data-person name="roving2"></select></label></div></div></div>
       </div>
 `,
   summary: m => [m.talk?.title, m.chairman && 'Chairman: ' + m.chairman].filter(Boolean).join(' · '),
-  collect: () => ({
-    date: val('date'), chairman: val('chairman'),
-    talk: { title: val('talkTitle'), speaker: val('speaker'), congregation: val('congregation') },
-    study: { reader: val('reader'), roving1: val('roving1'), roving2: val('roving2') },
-  }),
+  /* a person field is saved as its name plus <key>Id (the member id) */
+  collect: () => {
+    const who = (field, key) => { const p = person(field); return { [key]: p.name, [key + 'Id']: p.id }; };
+    return {
+      date: val('date'), ...who('chairman', 'chairman'),
+      talk: { title: val('talkTitle'), ...who('speaker', 'speaker'), congregation: val('congregation') },
+      study: { ...who('reader', 'reader'), ...who('roving1', 'roving1'), ...who('roving2', 'roving2') },
+    };
+  },
   fill: (d = {}) => {
-    setField('date', d.date); setField('chairman', d.chairman);
-    setField('talkTitle', d.talk?.title); setField('speaker', d.talk?.speaker); setField('congregation', d.talk?.congregation);
-    setField('reader', d.study?.reader); setField('roving1', d.study?.roving1); setField('roving2', d.study?.roving2);
+    initPersons();
+    setField('date', d.date); setPerson('chairman', d.chairman, d.chairmanId);
+    setField('talkTitle', d.talk?.title); setPerson('speaker', d.talk?.speaker, d.talk?.speakerId); setField('congregation', d.talk?.congregation);
+    setPerson('reader', d.study?.reader, d.study?.readerId); setPerson('roving1', d.study?.roving1, d.study?.roving1Id); setPerson('roving2', d.study?.roving2, d.study?.roving2Id);
   },
 });
 </script>
