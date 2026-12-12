@@ -144,12 +144,15 @@ export function startAdmin(cfg) {
 
   function toast(msg) { const t = $('#toast'); t.textContent = msg; t.classList.add('show'); clearTimeout(toast._t); toast._t = setTimeout(() => t.classList.remove('show'), 2200); }
 
-  /* run a cloud action with a busy overlay; returns true on success */
+  /* run a cloud action with a thin top progress bar (old content stays visible); returns true on success */
   async function busy(fn) {
-    $('#busy').hidden = false;
+    const bar = document.querySelector('.top-progress') || (() => {
+      const el = document.createElement('div'); el.className = 'top-progress'; document.body.prepend(el); return el;
+    })();
+    bar.classList.add('on');
     try { await fn(); return true; }
     catch (e) { console.error(e); toast('Failed: ' + (e.code || e.message)); return false; }
-    finally { $('#busy').hidden = true; }
+    finally { bar.classList.remove('on'); }
   }
 
   /* ═════ the one write path: data + log entries + version bump, atomically ═════ */
