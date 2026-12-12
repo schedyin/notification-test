@@ -20,6 +20,12 @@ All pages use the same Firebase email/password login. Vercel env vars: `FIREBASE
 Firestore rules live in the CongSchedy repo (`firestore.rules`); the admin emails there must match `ADMIN_EMAILS`.
 Deploy the updated rules before using the Sunday and Field service pages.
 
+## Look and feel
+
+All pages share the Schedy dashboard design: violet primary `#673de6`, DM Sans, white rounded cards on a light grey page, 14px-radius buttons,
+a pill section nav and a dark violet sign-in screen. Tokens live at the top of `admin.css`; `index.html` carries the same tokens in its own `<style>`.
+`nav-scroll.js` keeps the current section visible in the scrollable nav on phones.
+
 ## Members, linking and families (`members.html`)
 
 * **Members** – add / edit / delete. Each save is one transaction (member doc + change-log entry + version bump).
