@@ -95,46 +95,103 @@ export function startAdmin(cfg) {
   const itemRef = (sid, iid) => doc(db, cfg.collection, sid, cfg.itemsCollection, iid);
   const newId = () => doc(collection(db, cfg.collection)).id;
 
-  /* ── shell ── */
+  /* ── shell with left sidebar (matches react app layout) ── */
+  const navItems = (cfg.nav || []).map(n => {
+    const icon = n.href.includes('index') ? 'bell' : n.href.includes('midweek') ? 'calendar' : n.href.includes('sunday') ? 'sun' : n.href.includes('field') ? 'map' : 'users';
+    return `<a class="nav-item${n.current ? ' active' : ''}" href="${n.href}" title="${esc(n.label)}">
+      <span class="menu-icon" aria-hidden="true">${sidebarIcon(icon)}</span>
+      <span class="nav-label">${esc(n.label)}</span>
+    </a>`;
+  }).join('');
+
+  function sidebarIcon(name) {
+    const icons = {
+      bell: '<svg viewBox="0 0 24 24"><path d="M6 8a6 6 0 0 1 12 0c0 7 3 9 3 9H3s3-2 3-9"/><path d="M10.3 21a1.94 1.94 0 0 0 3.4 0"/></svg>',
+      calendar: '<svg viewBox="0 0 24 24"><rect x="3" y="5" width="18" height="16" rx="3"/><path d="M3 10h18M8 3v4M16 3v4"/></svg>',
+      sun: '<svg viewBox="0 0 24 24"><circle cx="12" cy="12" r="4"/><path d="M12 2v2M12 20v2M4.93 4.93l1.41 1.41M17.66 17.66l1.41 1.41M2 12h2M20 12h2M4.93 19.07l1.41-1.41M17.66 6.34l1.41-1.41"/></svg>',
+      map: '<svg viewBox="0 0 24 24"><path d="M3 6l6-3 6 3 6-3v15l-6 3-6-3-6 3V6z"/><path d="M9 3v15M15 6v15"/></svg>',
+      users: '<svg viewBox="0 0 24 24"><path d="M16 21v-2a4 4 0 0 0-4-4H6a4 4 0 0 0-4 4v2"/><circle cx="9" cy="7" r="4"/><path d="M22 21v-2a4 4 0 0 0-3-3.87M16 3.13a4 4 0 0 1 0 7.75"/></svg>',
+    };
+    return icons[name] || icons.calendar;
+  }
+
   $('#app').innerHTML = `
-  <section class="screen" id="login" hidden>
-    <div class="top"><h1>${esc(cfg.adminTitle)}</h1></div>
-    <div class="card grid">
-      <label class="f"><span>Email</span><input id="email" type="email" autocomplete="username"></label>
-      <label class="f"><span>Password</span><input id="password" type="password" autocomplete="current-password"></label>
-      <button class="primary big" id="loginBtn">Sign in</button>
-    </div>
-  </section>
+  <div class="app-shell" id="shell">
+    <aside class="d-sidebar" id="sidebar">
+      <div class="d-sidebar-header">
+        <a href="index.html" class="brand-logo">
+          <span class="brand-mark"><svg viewBox="0 0 24 24" fill="none" stroke="#fff" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round"><rect x="3" y="5" width="18" height="16" rx="3"/><path d="M3 10h18M8 3v4M16 3v4"/></svg></span>
+          <span class="brand-label">Schedy Admin</span>
+        </a>
+      </div>
+      <button type="button" class="sidebar-edge-toggle" id="sidebarToggle" aria-label="Collapse sidebar">
+        <svg width="15" height="15" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2"><path d="M15 18l-6-6 6-6"/></svg>
+      </button>
+      <nav class="d-nav" aria-label="Main">
+        <div class="nav-section-label">Manage</div>
+        ${navItems}
+      </nav>
+      <div class="d-footer">
+        <div class="powered">Powered by Schedy</div>
+      </div>
+    </aside>
+    <div class="main-area">
+      <div class="wrap">
+        <section class="screen" id="login" hidden>
+          <div class="top"><h1>${esc(cfg.adminTitle)}</h1></div>
+          <div class="card grid">
+            <label class="f"><span>Email</span><input id="email" type="email" autocomplete="username"></label>
+            <label class="f"><span>Password</span><input id="password" type="password" autocomplete="current-password"></label>
+            <button class="primary big" id="loginBtn">Sign in</button>
+          </div>
+        </section>
 
-  <section class="screen" id="home" hidden>
-    <div class="top"><h1>${esc(cfg.title)}</h1><button class="ghost small" id="logoutBtn">Sign out</button></div>
-    <div class="row" style="margin:0 0 14px">${(cfg.nav || []).map(n => `<a class="chip" style="text-decoration:none;padding:6px 12px;${n.current ? 'background:var(--primary);color:var(--on-primary)' : ''}" href="${n.href}">${esc(n.label)}</a>`).join('')}</div>
-    <button class="primary big" id="createBtn">+ Create a schedule</button>
-    <div id="homeEmpty" class="empty">No schedules yet. Create one to start adding ${nouns}.</div>
-    <div id="schedList" style="margin-top:16px"></div>
-  </section>
+        <section class="screen" id="home" hidden>
+          <div class="top"><h1>${esc(cfg.title)}</h1><button class="ghost small" id="logoutBtn">Sign out</button></div>
+          <button class="primary big" id="createBtn">+ Create a schedule</button>
+          <div id="homeEmpty" class="empty">No schedules yet. Create one to start adding ${nouns}.</div>
+          <div id="schedList" style="margin-top:16px"></div>
+        </section>
 
-  <section class="screen" id="schedule" hidden>
-    <div class="top"><button class="icon" id="schedBack" aria-label="Back">←</button><h1>Schedule</h1><span class="chip" id="schedStatus">Draft</span></div>
-    <div class="card">
-      <label class="f"><span>Schedule name</span><input id="schedName" autocomplete="off" placeholder="${esc(cfg.namePlaceholder || 'e.g. Jan – Mar 2027')}"></label>
-      <div class="row" style="margin-top:12px">
-        <button class="primary small" id="publishBtn">Publish</button>
-        <button class="ghost small" id="unpublishBtn">Unpublish (back to draft)</button>
-        <button class="danger small" id="deleteSchedBtn">Delete schedule</button>
+        <section class="screen" id="schedule" hidden>
+          <div class="top"><button class="icon" id="schedBack" aria-label="Back">←</button><h1>Schedule</h1><span class="chip" id="schedStatus">Draft</span></div>
+          <div class="card">
+            <label class="f"><span>Schedule name</span><input id="schedName" autocomplete="off" placeholder="${esc(cfg.namePlaceholder || 'e.g. Jan – Mar 2027')}"></label>
+            <div class="row" style="margin-top:12px">
+              <button class="primary small" id="publishBtn">Publish</button>
+              <button class="ghost small" id="unpublishBtn">Unpublish (back to draft)</button>
+              <button class="danger small" id="deleteSchedBtn">Delete schedule</button>
+            </div>
+          </div>
+          <p class="hint" id="lockNote">This schedule is published. Unpublish it to add, edit or delete ${nouns}.</p>
+          <button class="primary big" id="addItemBtn">+ Add a ${noun}</button>
+          <div id="itemEmpty" class="empty">No ${nouns} yet. Tap “Add a ${noun}”.</div>
+          <div id="itemList" style="margin-top:16px"></div>
+        </section>
+
+        <section class="screen" id="item" hidden>
+          <div class="top"><button class="icon" id="itemBack" aria-label="Back">←</button><h1 id="itemTitle">Add ${noun}</h1></div>
+          <form id="form" onsubmit="return false">${cfg.formHtml}</form>
+          <div class="bar"><div class="in"><button type="button" class="ghost" id="itemCancel">Cancel</button><button type="button" class="primary" id="itemSave">Save ${noun}</button></div></div>
+        </section>
       </div>
     </div>
-    <p class="hint" id="lockNote">This schedule is published. Unpublish it to add, edit or delete ${nouns}.</p>
-    <button class="primary big" id="addItemBtn">+ Add a ${noun}</button>
-    <div id="itemEmpty" class="empty">No ${nouns} yet. Tap “Add a ${noun}”.</div>
-    <div id="itemList" style="margin-top:16px"></div>
-  </section>
+  </div>`;
 
-  <section class="screen" id="item" hidden>
-    <div class="top"><button class="icon" id="itemBack" aria-label="Back">←</button><h1 id="itemTitle">Add ${noun}</h1></div>
-    <form id="form" onsubmit="return false">${cfg.formHtml}</form>
-    <div class="bar"><div class="in"><button type="button" class="ghost" id="itemCancel">Cancel</button><button type="button" class="primary" id="itemSave">Save ${noun}</button></div></div>
-  </section>`;
+  /* sidebar collapse */
+  const shell = $('#shell'), side = $('#sidebar'), tog = $('#sidebarToggle');
+  const saved = localStorage.getItem('schedy-sidebar-collapsed') === '1';
+  if (saved) { shell.classList.add('sidebar-collapsed'); side.classList.add('collapsed'); }
+  tog.onclick = () => {
+    const c = side.classList.toggle('collapsed');
+    shell.classList.toggle('sidebar-collapsed', c);
+    localStorage.setItem('schedy-sidebar-collapsed', c ? '1' : '0');
+    tog.setAttribute('aria-label', c ? 'Expand sidebar' : 'Collapse sidebar');
+    tog.innerHTML = c
+      ? '<svg width="15" height="15" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2"><path d="M9 18l6-6-6-6"/></svg>'
+      : '<svg width="15" height="15" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2"><path d="M15 18l-6-6 6-6"/></svg>';
+  };
+
   $('#form').addEventListener('input', markDirty);
   cfg.setup?.();
 

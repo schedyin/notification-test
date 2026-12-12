@@ -44,6 +44,36 @@ const state = { contacts: {}, contactsError: false, members: [], users: [], user
 const nav = [['index.html','Notifications'],['midweek.html','Midweek'],['sunday.html','Sunday'],['field-service.html','Field service'],['members.html','Members',true]];
 
 $('#app').innerHTML = `
+  <div class="app-shell" id="shell">
+    <aside class="d-sidebar" id="sidebar">
+      <div class="d-sidebar-header">
+        <a href="index.html" class="brand-logo">
+          <span class="brand-mark"><svg viewBox="0 0 24 24" fill="none" stroke="#fff" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round"><rect x="3" y="5" width="18" height="16" rx="3"/><path d="M3 10h18M8 3v4M16 3v4"/></svg></span>
+          <span class="brand-label">Schedy Admin</span>
+        </a>
+      </div>
+      <button type="button" class="sidebar-edge-toggle" id="sidebarToggle" aria-label="Collapse sidebar">
+        <svg width="15" height="15" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2"><path d="M15 18l-6-6 6-6"/></svg>
+      </button>
+      <nav class="d-nav" aria-label="Main">
+        <div class="nav-section-label">Manage</div>
+        ${nav.map(([h, l, cur]) => `<a class="nav-item${cur ? ' active' : ''}" href="${h}" title="${l}">
+          <span class="menu-icon" aria-hidden="true">${({
+            'index.html':'<svg viewBox="0 0 24 24"><path d="M6 8a6 6 0 0 1 12 0c0 7 3 9 3 9H3s3-2 3-9"/><path d="M10.3 21a1.94 1.94 0 0 0 3.4 0"/></svg>',
+            'midweek.html':'<svg viewBox="0 0 24 24"><rect x="3" y="5" width="18" height="16" rx="3"/><path d="M3 10h18M8 3v4M16 3v4"/></svg>',
+            'sunday.html':'<svg viewBox="0 0 24 24"><circle cx="12" cy="12" r="4"/><path d="M12 2v2M12 20v2M4.93 4.93l1.41 1.41M17.66 17.66l1.41 1.41M2 12h2M20 12h2M4.93 19.07l1.41-1.41M17.66 6.34l1.41-1.41"/></svg>',
+            'field-service.html':'<svg viewBox="0 0 24 24"><path d="M3 6l6-3 6 3 6-3v15l-6 3-6-3-6 3V6z"/><path d="M9 3v15M15 6v15"/></svg>',
+            'members.html':'<svg viewBox="0 0 24 24"><path d="M16 21v-2a4 4 0 0 0-4-4H6a4 4 0 0 0-4 4v2"/><circle cx="9" cy="7" r="4"/><path d="M22 21v-2a4 4 0 0 0-3-3.87M16 3.13a4 4 0 0 1 0 7.75"/></svg>'
+          })[h] || ''}</span>
+          <span class="nav-label">${l}</span>
+        </a>`).join('')}
+      </nav>
+      <div class="d-footer">
+        <div class="powered">Powered by Schedy</div>
+      </div>
+    </aside>
+    <div class="main-area">
+      <div class="wrap">
   <section class="screen" id="login" hidden>
     <div class="top"><h1>Members admin</h1></div>
     <div class="card grid">
@@ -55,7 +85,6 @@ $('#app').innerHTML = `
 
   <section class="screen" id="home" hidden>
     <div class="top"><h1>Members</h1><button class="ghost small" id="logoutBtn">Sign out</button></div>
-    <div class="row" style="margin:0 0 14px">${nav.map(([h, l, cur]) => `<a class="chip" style="text-decoration:none;padding:6px 12px;${cur ? 'background:var(--primary);color:var(--on-primary)' : ''}" href="${h}">${l}</a>`).join('')}</div>
     <div class="row tabs" id="tabs"></div>
 
     <div id="paneMembers">
@@ -120,7 +149,28 @@ $('#app').innerHTML = `
       <div><div class="hint" style="margin:0 0 4px">Members of this family</div><div id="famChecks"></div></div>
     </div>
     <div class="bar"><div class="in"><button type="button" class="ghost" id="famCancel">Cancel</button><button type="button" class="primary" id="famSave">Save family</button></div></div>
-  </section>`;
+  </section>
+      </div>
+    </div>
+  </div>`;
+
+  /* sidebar collapse */
+  (function() {
+    const shell = document.getElementById('shell'), side = document.getElementById('sidebar'), tog = document.getElementById('sidebarToggle');
+    if (!shell || !side || !tog) return;
+    const saved = localStorage.getItem('schedy-sidebar-collapsed') === '1';
+    if (saved) { shell.classList.add('sidebar-collapsed'); side.classList.add('collapsed'); }
+    tog.onclick = () => {
+      const c = side.classList.toggle('collapsed');
+      shell.classList.toggle('sidebar-collapsed', c);
+      localStorage.setItem('schedy-sidebar-collapsed', c ? '1' : '0');
+      tog.setAttribute('aria-label', c ? 'Expand sidebar' : 'Collapse sidebar');
+      tog.innerHTML = c
+        ? '<svg width="15" height="15" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2"><path d="M9 18l6-6-6-6"/></svg>'
+        : '<svg width="15" height="15" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2"><path d="M15 18l-6-6 6-6"/></svg>';
+    };
+  })();
+
 
 function toast(msg) { const t = $('#toast'); t.textContent = msg; t.classList.add('show'); clearTimeout(toast._t); toast._t = setTimeout(() => t.classList.remove('show'), 2400); }
 async function busy(fn) {
