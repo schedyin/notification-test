@@ -13,7 +13,7 @@
 
 <script type="module">
 /* Members admin. The app shows these on More > Members.
-   members/{id}                 name, role, group, familyId?, family?   (family name is copied onto each member, so the app needs no extra read)
+   members/{id}                 name, gender, status (baptised|unbaptised|enrolled), pioneer?, appointment? (ms|elder), role (derived label), group?, groupId?, familyId?, family?   (family name is copied onto each member, so the app needs no extra read)
    users/{uid}                  email, displayName, createdAt, memberId?  written by the app when someone signs in; memberId is set here
    meta_data/members_updates    version, oldestVersion, changes[] (last 50) – phones read only this on app open.
    Every member write (member docs + log entries + version bump) is one transaction. A family is just the members that share a familyId:
@@ -37,7 +37,7 @@ const META = doc(db, 'meta_data', 'members_updates'), KEEP_CHANGES = 50;
 const $ = (s, r = document) => r.querySelector(s);
 const esc = s => String(s ?? '').replace(/[&<>"']/g, c => ({ '&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;' }[c]));
 const byName = (a, b) => (a.name || '').toLowerCase().localeCompare((b.name || '').toLowerCase());
-const state = { members: [], users: [], usersError: false, tab: 'members', editing: null, editingFamily: null };
+const state = { members: [], users: [], usersError: false, tab: 'members', editing: null, editingFamily: null, editingGroup: null };
 const nav = [['index.html','Notifications'],['midweek.html','Midweek'],['sunday.html','Sunday'],['field-service.html','Field service'],['members.html','Members',true]];
 
 $('#app').innerHTML = `
@@ -68,6 +68,13 @@ $('#app').innerHTML = `
       <div id="famList" style="margin-top:6px"></div>
     </div>
 
+    <div id="paneGroups" hidden>
+      <button class="primary big" id="addGroupBtn">+ Create a group</button>
+      <p class="hint" style="margin-top:10px">Create a group, give it a name and add members. A member can be in one group. Tap a group to see its members.</p>
+      <div id="grpEmpty" class="empty">No groups yet.</div>
+      <div id="grpList" style="margin-top:6px"></div>
+    </div>
+
     <div id="paneUsers" hidden>
       <p class="hint">People who signed in to the app. Link each one to their member entry so the app knows whose parts to show them.</p>
       <div class="row" style="margin-bottom:12px"><button class="ghost small" id="reloadUsers">Refresh list</button></div>
@@ -80,15 +87,24 @@ $('#app').innerHTML = `
     <div class="top"><button class="icon" id="itemBack" aria-label="Back">←</button><h1 id="itemTitle">Add member</h1></div>
     <form id="form" onsubmit="return false"><div class="card grid">
       <label class="f"><span>Name *</span><input name="name" autocomplete="off"></label>
-      <div class="grid two">
-        <label class="f"><span>Role (optional, e.g. Elder)</span><input name="role" autocomplete="off"></label>
-        <label class="f"><span>Group (optional)</span><input name="group" autocomplete="off"></label>
-      </div>
+      <label class="f"><span>Gender *</span><select name="gender"><option value="">— Select —</option><option value="male">Male</option><option value="female">Female</option></select></label>
+      <label class="f" id="statusRow" hidden><span>Status *</span><select name="status"><option value="">— Select —</option><option value="baptised">Baptised</option><option value="unbaptised">Unbaptised</option><option value="enrolled">Enrolled in school</option></select></label>
+      <label class="f" id="pioneerRow" hidden><span>Pioneer?</span><select name="pioneer"><option value="no">No</option><option value="yes">Yes, pioneer</option></select></label>
+      <label class="f" id="apptRow" hidden><span>Appointment (leave as “None” for a publisher)</span><select name="appointment"><option value="">None (publisher)</option><option value="ms">Ministerial servant</option><option value="elder">Elder</option></select></label>
       <label class="f"><span>Family (optional – create families on the Families tab)</span><select name="familyId"></select></label>
       <label class="f"><span>Linked email (people who signed in to the app)</span><select name="linkedUser"></select></label>
       <p class="hint" style="margin:0">Members can be read by anyone with the app. Don't enter phone numbers or other private details. Emails are never shown in the app.</p>
     </div></form>
     <div class="bar"><div class="in"><button type="button" class="ghost" id="itemCancel">Cancel</button><button type="button" class="primary" id="itemSave">Save member</button></div></div>
+  </section>
+
+  <section class="screen" id="group" hidden>
+    <div class="top"><button class="icon" id="grpBack" aria-label="Back">←</button><h1 id="grpTitle">Create group</h1></div>
+    <div class="card grid">
+      <label class="f"><span>Group name *</span><input name="grpName" autocomplete="off" placeholder="e.g. Group 1"></label>
+      <div><div class="hint" style="margin:0 0 4px">Add members to this group</div><div id="grpChecks"></div></div>
+    </div>
+    <div class="bar"><div class="in"><button type="button" class="ghost" id="grpCancel">Cancel</button><button type="button" class="primary" id="grpSave">Save group</button></div></div>
   </section>
 
   <section class="screen" id="family" hidden>
@@ -108,7 +124,7 @@ async function busy(fn) {
   finally { $('#busy').hidden = true; }
 }
 function go(screen) {
-  ['login', 'home', 'item', 'family'].forEach(id => { $('#' + id).hidden = id !== screen; });
+  ['login', 'home', 'item', 'family', 'group'].forEach(id => { $('#' + id).hidden = id !== screen; });
   window.scrollTo(0, 0);
   if (screen === 'home') render();
 }
@@ -128,7 +144,23 @@ async function commit({ sets = [], removes = [] }) {
     tx.set(META, { version: v, oldestVersion: kept[0].v, changes: kept });
   });
 }
-const clean = m => { const o = { id: m.id, name: m.name, role: m.role || '', group: m.group || '' }; if (m.familyId) { o.familyId = m.familyId; o.family = m.family || ''; } return o; };
+const clean = m => {
+  const o = { id: m.id, name: m.name, role: m.role || '', group: m.group || '' };
+  if (m.gender) o.gender = m.gender;
+  if (m.status) o.status = m.status;
+  if (m.status === 'baptised') o.pioneer = !!m.pioneer;
+  if (m.appointment) o.appointment = m.appointment;
+  if (m.groupId) o.groupId = m.groupId;
+  if (m.familyId) { o.familyId = m.familyId; o.family = m.family || ''; }
+  return o;
+};
+/* label shown in the app (More > Members) and the admin lists */
+const roleLabel = m => {
+  if (!m.status) return m.role || '';
+  if (m.status === 'unbaptised') return 'Unbaptised publisher';
+  if (m.status === 'enrolled') return 'Enrolled in school';
+  return [m.appointment === 'elder' ? 'Elder' : m.appointment === 'ms' ? 'Ministerial servant' : 'Publisher', m.pioneer ? 'Pioneer' : ''].filter(Boolean).join(', ');
+};
 function applyLocal(sets, removes) {
   const ids = new Set([...sets.map(s => s.id), ...removes]);
   state.members = [...state.members.filter(x => !ids.has(x.id)), ...sets].sort(byName);
@@ -166,6 +198,17 @@ const families = () => {
   });
   return [...map.values()].sort(byName);
 };
+/* a group is the members that share a groupId (older members that only have a typed group name are grouped by that name) */
+const gKey = m => m.groupId || (m.group ? 'n:' + m.group.trim().toLowerCase() : '');
+const groups = () => {
+  const map = new Map();
+  state.members.forEach(m => {
+    const k = gKey(m); if (!k) return;
+    if (!map.has(k)) map.set(k, { id: k, name: m.group || 'Group', members: [] });
+    map.get(k).members.push(m);
+  });
+  return [...map.values()].sort(byName);
+};
 const nameOf = id => state.members.find(m => m.id === id)?.name || 'a member';
 const userLabel = u => (u.email || '(no email)') + (u.displayName ? ` (${u.displayName})` : '');
 const linkedUser = memberId => state.users.find(u => u.memberId === memberId);
@@ -173,14 +216,14 @@ const linkedUser = memberId => state.users.find(u => u.memberId === memberId);
 /* ── render ── */
 function render() {
   const fams = families();
-  $('#tabs').innerHTML = [['members', `Members (${state.members.length})`], ['families', `Families (${fams.length})`], ['users', `Signed-up users (${state.users.length})`]]
+  $('#tabs').innerHTML = [['members', `Members (${state.members.length})`], ['families', `Families (${fams.length})`], ['groups', `Groups (${groups().length})`], ['users', `Signed-up users (${state.users.length})`]]
     .map(([k, l]) => `<button type="button" class="small ${state.tab === k ? 'on' : ''}" data-tab="${k}">${l}</button>`).join('');
-  $('#paneMembers').hidden = state.tab !== 'members'; $('#paneFamilies').hidden = state.tab !== 'families'; $('#paneUsers').hidden = state.tab !== 'users';
+  $('#paneMembers').hidden = state.tab !== 'members'; $('#paneFamilies').hidden = state.tab !== 'families'; $('#paneUsers').hidden = state.tab !== 'users'; $('#paneGroups').hidden = state.tab !== 'groups';
 
   $('#empty').hidden = state.members.length > 0;
   $('#list').innerHTML = state.members.map(m => {
     const u = linkedUser(m.id);
-    const meta = [m.role, m.group, m.family && `Family: ${m.family}`, u && `✉ ${u.email}`].filter(Boolean).join(' · ') || 'No details';
+    const meta = [roleLabel(m), m.gender && (m.gender === 'male' ? 'Male' : 'Female'), m.group && `Group: ${m.group}`, m.family && `Family: ${m.family}`, u && `✉ ${u.email}`].filter(Boolean).join(' · ') || 'No details';
     return `<div class="card item" data-id="${m.id}">
       <div class="main" data-act="edit"><div class="t">${esc(m.name)}</div><div class="m">${esc(meta)}</div></div>
       <div class="btns"><button class="ghost small" data-act="edit">Edit</button><button class="danger small" data-act="delete">Delete</button></div>
@@ -192,6 +235,15 @@ function render() {
     <div class="card item" data-fid="${f.id}">
       <div class="main" data-act="editFamily"><div class="t">${esc(f.name)}</div><div class="m">${esc(f.members.map(m => m.name).join(', '))}</div></div>
       <div class="btns"><button class="ghost small" data-act="editFamily">Edit</button><button class="danger small" data-act="deleteFamily">Delete</button></div>
+    </div>`).join('');
+
+  const grps = groups();
+  $('#grpEmpty').hidden = grps.length > 0;
+  $('#grpList').innerHTML = grps.map(g => `
+    <div class="card item" data-gid="${esc(g.id)}">
+      <div class="main"><div class="t">${esc(g.name)} <small style="color:var(--muted);font-weight:400">· ${g.members.length} member${g.members.length === 1 ? '' : 's'}</small></div>
+        <div class="m">${g.members.map(m => `<div>${esc(m.name)}${roleLabel(m) ? ' — ' + esc(roleLabel(m)) : ''}</div>`).join('')}</div></div>
+      <div class="btns"><button class="ghost small" data-act="editGroup">Edit</button><button class="danger small" data-act="deleteGroup">Delete</button></div>
     </div>`).join('');
 
   $('#usersEmpty').hidden = state.users.length > 0;
@@ -224,10 +276,21 @@ $('#tabs').addEventListener('click', e => { const t = e.target.closest('[data-ta
 $('#reloadUsers').onclick = async () => { if (await busy(loadUsers)) { render(); toast('Refreshed'); } };
 
 /* ── member form ── */
+/* progressive form: name + gender first, then status; pioneer only if baptised; appointment only if male and baptised */
+function syncForm() {
+  const g = $('[name="gender"]').value, st = $('[name="status"]').value;
+  $('#statusRow').hidden = !g;
+  $('#pioneerRow').hidden = !(g && st === 'baptised');
+  $('#apptRow').hidden = !(g === 'male' && st === 'baptised');
+}
+['gender', 'status'].forEach(n => $(`[name="${n}"]`).addEventListener('change', syncForm));
 function openItem(id) {
   state.editing = id;
   const m = state.members.find(x => x.id === id) || {};
-  $('[name="name"]').value = m.name || ''; $('[name="role"]').value = m.role || ''; $('[name="group"]').value = m.group || '';
+  $('[name="name"]').value = m.name || '';
+  $('[name="gender"]').value = m.gender || ''; $('[name="status"]').value = m.status || '';
+  $('[name="pioneer"]').value = m.pioneer ? 'yes' : 'no'; $('[name="appointment"]').value = m.appointment || '';
+  syncForm();
   $('[name="familyId"]').innerHTML = `<option value="">None</option>` + families().map(f => `<option value="${f.id}">${esc(f.name)}</option>`).join('');
   $('[name="familyId"]').value = m.familyId || '';
   const mine = id && linkedUser(id);
@@ -246,7 +309,17 @@ $('#itemSave').onclick = async () => {
   const name = $('[name="name"]').value.trim();
   if (!name) { toast('Enter the name'); $('[name="name"]').focus(); return; }
   const id = state.editing || doc(collection(db, 'members')).id;
-  const member = { id, name, role: $('[name="role"]').value.trim(), group: $('[name="group"]').value.trim() };
+  const gender = $('[name="gender"]').value, status = $('[name="status"]').value;
+  if (!gender) { toast('Select the gender'); $('[name="gender"]').focus(); return; }
+  if (!status) { toast('Select baptised, unbaptised or enrolled in school'); $('[name="status"]').focus(); return; }
+  const prev = state.members.find(x => x.id === id) || {};
+  const member = { id, name, gender, status, group: prev.group || '' };
+  if (prev.groupId) member.groupId = prev.groupId;
+  if (status === 'baptised') {
+    member.pioneer = $('[name="pioneer"]').value === 'yes';
+    if (gender === 'male' && $('[name="appointment"]').value) member.appointment = $('[name="appointment"]').value;   // none = publisher
+  }
+  member.role = roleLabel(member);
   const fam = families().find(f => f.id === $('[name="familyId"]').value);
   if (fam) { member.familyId = fam.id; member.family = fam.name; }
   if (!await busy(() => commit({ sets: [member] }))) return;
@@ -291,6 +364,50 @@ $('#famSave').onclick = async () => {
   if (!await busy(() => commit({ sets }))) return;
   applyLocal(sets, []); state.editingFamily = null; go('home'); toast('Family saved');
 };
+
+/* ── groups ── */
+function openGroup(gid) {
+  state.editingGroup = gid;
+  const g = groups().find(x => x.id === gid);
+  $('[name="grpName"]').value = g?.name || '';
+  $('#grpChecks').innerHTML = state.members.map(m => {
+    const k = gKey(m), elsewhere = k && k !== gid ? ` <small>(now in ${esc(m.group || 'another group')})</small>` : '';
+    return `<label class="check"><input type="checkbox" value="${m.id}" ${k && k === gid ? 'checked' : ''}><span>${esc(m.name)}${elsewhere}</span></label>`;
+  }).join('') || '<div class="empty">Add members first.</div>';
+  $('#grpTitle').textContent = gid ? 'Edit group' : 'Create group';
+  go('group'); $('[name="grpName"]').focus();
+}
+$('#addGroupBtn').onclick = () => openGroup(null);
+$('#grpBack').onclick = $('#grpCancel').onclick = () => { state.editingGroup = null; go('home'); };
+
+$('#grpSave').onclick = async () => {
+  const name = $('[name="grpName"]').value.trim();
+  if (!name) { toast('Enter the group name'); $('[name="grpName"]').focus(); return; }
+  const picked = new Set([...document.querySelectorAll('#grpChecks input:checked')].map(i => i.value));
+  if (!picked.size) { toast('Pick at least one member'); return; }
+  const gid = (state.editingGroup && !state.editingGroup.startsWith('n:')) ? state.editingGroup : doc(collection(db, 'members')).id;
+  const sets = [];
+  state.members.forEach(m => {
+    if (picked.has(m.id)) { if (m.groupId !== gid || m.group !== name) sets.push(clean({ ...m, groupId: gid, group: name })); }
+    else if (state.editingGroup && gKey(m) === state.editingGroup) { const { groupId, group, ...rest } = m; sets.push(clean(rest)); }
+  });
+  if (!sets.length) { state.editingGroup = null; go('home'); return; }
+  if (!await busy(() => commit({ sets }))) return;
+  applyLocal(sets, []); state.editingGroup = null; go('home'); toast('Group saved');
+};
+
+$('#grpList').addEventListener('click', async e => {
+  const act = e.target.closest('[data-act]')?.dataset.act, gid = e.target.closest('.item')?.dataset.gid;
+  if (!act || !gid) return;
+  if (act === 'editGroup') openGroup(gid);
+  if (act === 'deleteGroup') {
+    const g = groups().find(x => x.id === gid);
+    if (!g || !confirm(`Delete the group “${g.name}”? The members stay; only the group is removed.`)) return;
+    const sets = g.members.map(({ groupId, group, ...rest }) => clean(rest));
+    if (!await busy(() => commit({ sets }))) return;
+    applyLocal(sets, []); render(); toast('Group deleted');
+  }
+});
 
 /* ── lists ── */
 $('#list').addEventListener('click', async e => {

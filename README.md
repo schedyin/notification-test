@@ -28,6 +28,13 @@ Deploy the updated rules before using the Sunday and Field service pages.
 * **Families** – create a family from a set of members. The family name is copied onto each member (`familyId`, `family`),
   so the app gets it through the normal members sync. A person sees their own parts and their family's.
 
+## Member details and groups (`members.html`)
+
+* **Add member flow** – name, gender, then Baptised / Unbaptised / Enrolled in school. *Baptised* asks Pioneer yes/no; *male + baptised* also asks
+  Ministerial servant / Elder (leave as None = publisher). Saved as `gender`, `status`, `pioneer`, `appointment`, plus a readable `role` label for the app.
+* **Groups tab** – create a group (name + members), edit it, delete it, and see every group's members. A member is in one group
+  (`groupId` + `group` name on the member doc, same pattern as families, so it syncs through the normal members change log).
+
 ## Who-does-what dropdowns (`midweek.html`, `sunday.html`)
 
 Every "who" field is a dropdown of Members, with **Other (type a name)** for a visiting speaker or someone not in Members.
