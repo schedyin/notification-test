@@ -32,6 +32,9 @@ Deploy the updated rules before using the Sunday and Field service pages.
 
 * **Add member flow** – name, gender, then Baptised / Unbaptised / Enrolled in school. *Baptised* asks Pioneer yes/no; *male + baptised* also asks
   Ministerial servant / Elder (leave as None = publisher). Saved as `gender`, `status`, `pioneer`, `appointment`, plus a readable `role` label for the app.
+* **Phone numbers** – every member needs a mobile number and an emergency contact number. They are stored in `member_contacts/{memberId}`
+  (`mobile`, `emergency`), NOT on the member doc, because members are readable by every app user. Admin-only rules needed, e.g.
+  `match /member_contacts/{id} { allow read, write: if isAdmin(); }` (use the same admin check as the other collections).
 * **Groups tab** – create a group (name + members), edit it, delete it, and see every group's members. A member is in one group
   (`groupId` + `group` name on the member doc, same pattern as families, so it syncs through the normal members change log).
 

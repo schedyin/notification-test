@@ -20,7 +20,7 @@
    creating / renaming / deleting one rewrites those member docs, so phones pick it up through the same change log. */
 import { initializeApp } from "https://www.gstatic.com/firebasejs/10.14.1/firebase-app.js";
 import { getAuth, signInWithEmailAndPassword, signOut, onAuthStateChanged } from "https://www.gstatic.com/firebasejs/10.14.1/firebase-auth.js";
-import { getFirestore, collection, doc, getDocs, runTransaction, writeBatch, deleteField } from "https://www.gstatic.com/firebasejs/10.14.1/firebase-firestore.js";
+import { getFirestore, collection, doc, getDocs, setDoc, deleteDoc, runTransaction, writeBatch, deleteField } from "https://www.gstatic.com/firebasejs/10.14.1/firebase-firestore.js";
 
 const firebaseConfig = {
   apiKey: "AIzaSyDq-NkomNItBZorK7GQqvcFwSvFB5oHMaA",
@@ -37,7 +37,7 @@ const META = doc(db, 'meta_data', 'members_updates'), KEEP_CHANGES = 50;
 const $ = (s, r = document) => r.querySelector(s);
 const esc = s => String(s ?? '').replace(/[&<>"']/g, c => ({ '&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;' }[c]));
 const byName = (a, b) => (a.name || '').toLowerCase().localeCompare((b.name || '').toLowerCase());
-const state = { members: [], users: [], usersError: false, tab: 'members', editing: null, editingFamily: null, editingGroup: null };
+const state = { contacts: {}, contactsError: false, members: [], users: [], usersError: false, tab: 'members', editing: null, editingFamily: null, editingGroup: null };
 const nav = [['index.html','Notifications'],['midweek.html','Midweek'],['sunday.html','Sunday'],['field-service.html','Field service'],['members.html','Members',true]];
 
 $('#app').innerHTML = `
@@ -90,10 +90,13 @@ $('#app').innerHTML = `
       <label class="f"><span>Gender *</span><select name="gender"><option value="">— Select —</option><option value="male">Male</option><option value="female">Female</option></select></label>
       <label class="f" id="statusRow" hidden><span>Status *</span><select name="status"><option value="">— Select —</option><option value="baptised">Baptised</option><option value="unbaptised">Unbaptised</option><option value="enrolled">Enrolled in school</option></select></label>
       <label class="f" id="pioneerRow" hidden><span>Pioneer?</span><select name="pioneer"><option value="no">No</option><option value="yes">Yes, pioneer</option></select></label>
+      <label class="f"><span>Mobile number *</span><input name="mobile" type="tel" inputmode="tel" autocomplete="off" placeholder="e.g. 98765 43210"></label>
+      <label class="f"><span>Emergency contact number *</span><input name="emergency" type="tel" inputmode="tel" autocomplete="off" placeholder="Someone to call in an emergency"></label>
+      <p class="hint" id="contactNote" style="margin:0" hidden>Couldn’t reach the private contacts collection. Deploy the <code>member_contacts</code> rule, then refresh.</p>
       <label class="f" id="apptRow" hidden><span>Appointment (leave as “None” for a publisher)</span><select name="appointment"><option value="">None (publisher)</option><option value="ms">Ministerial servant</option><option value="elder">Elder</option></select></label>
       <label class="f"><span>Family (optional – create families on the Families tab)</span><select name="familyId"></select></label>
       <label class="f"><span>Linked email (people who signed in to the app)</span><select name="linkedUser"></select></label>
-      <p class="hint" style="margin:0">Members can be read by anyone with the app. Don't enter phone numbers or other private details. Emails are never shown in the app.</p>
+      <p class="hint" style="margin:0">Name, status and group are visible in the app. Mobile and emergency numbers are kept in a separate admin-only collection and are never sent to the app. Emails are never shown either.</p>
     </div></form>
     <div class="bar"><div class="in"><button type="button" class="ghost" id="itemCancel">Cancel</button><button type="button" class="primary" id="itemSave">Save member</button></div></div>
   </section>
@@ -181,6 +184,13 @@ async function loadMembers() {
   const snap = await getDocs(collection(db, 'members'));
   state.members = snap.docs.map(d => ({ id: d.id, ...d.data() })).sort(byName);
 }
+async function loadContacts() {
+  try {
+    const snap = await getDocs(collection(db, 'member_contacts'));
+    state.contacts = {}; snap.docs.forEach(d => { state.contacts[d.id] = d.data(); });
+    state.contactsError = false;
+  } catch (e) { console.error(e); state.contacts = {}; state.contactsError = true; }   // rules for member_contacts/ not deployed yet
+}
 async function loadUsers() {
   try {
     const snap = await getDocs(collection(db, 'users'));
@@ -223,7 +233,7 @@ function render() {
   $('#empty').hidden = state.members.length > 0;
   $('#list').innerHTML = state.members.map(m => {
     const u = linkedUser(m.id);
-    const meta = [roleLabel(m), m.gender && (m.gender === 'male' ? 'Male' : 'Female'), m.group && `Group: ${m.group}`, m.family && `Family: ${m.family}`, u && `✉ ${u.email}`].filter(Boolean).join(' · ') || 'No details';
+    const meta = [roleLabel(m), m.gender && (m.gender === 'male' ? 'Male' : 'Female'), m.group && `Group: ${m.group}`, m.family && `Family: ${m.family}`, u && `✉ ${u.email}`, state.contacts[m.id]?.mobile && `📞 ${state.contacts[m.id].mobile}`].filter(Boolean).join(' · ') || 'No details';
     return `<div class="card item" data-id="${m.id}">
       <div class="main" data-act="edit"><div class="t">${esc(m.name)}</div><div class="m">${esc(meta)}</div></div>
       <div class="btns"><button class="ghost small" data-act="edit">Edit</button><button class="danger small" data-act="delete">Delete</button></div>
@@ -269,7 +279,7 @@ $('#loginBtn').onclick = async () => {
 $('#logoutBtn').onclick = () => signOut(auth);
 onAuthStateChanged(auth, async user => {
   if (!user) { state.members = []; state.users = []; go('login'); return; }
-  if (await busy(async () => { await loadMembers(); await loadUsers(); })) go('home');
+  if (await busy(async () => { await loadMembers(); await loadUsers(); await loadContacts(); })) go('home');
 });
 
 $('#tabs').addEventListener('click', e => { const t = e.target.closest('[data-tab]')?.dataset.tab; if (t) { state.tab = t; render(); } });
@@ -291,6 +301,9 @@ function openItem(id) {
   $('[name="gender"]').value = m.gender || ''; $('[name="status"]').value = m.status || '';
   $('[name="pioneer"]').value = m.pioneer ? 'yes' : 'no'; $('[name="appointment"]').value = m.appointment || '';
   syncForm();
+  const c = state.contacts[id] || {};
+  $('[name="mobile"]').value = c.mobile || ''; $('[name="emergency"]').value = c.emergency || '';
+  $('[name="mobile"]').disabled = $('[name="emergency"]').disabled = state.contactsError; $('#contactNote').hidden = !state.contactsError;
   $('[name="familyId"]').innerHTML = `<option value="">None</option>` + families().map(f => `<option value="${f.id}">${esc(f.name)}</option>`).join('');
   $('[name="familyId"]').value = m.familyId || '';
   const mine = id && linkedUser(id);
@@ -312,6 +325,12 @@ $('#itemSave').onclick = async () => {
   const gender = $('[name="gender"]').value, status = $('[name="status"]').value;
   if (!gender) { toast('Select the gender'); $('[name="gender"]').focus(); return; }
   if (!status) { toast('Select baptised, unbaptised or enrolled in school'); $('[name="status"]').focus(); return; }
+  const mobile = $('[name="mobile"]').value.trim(), emergency = $('[name="emergency"]').value.trim();
+  const okPhone = v => (v.match(/\d/g) || []).length >= 7 && /^[\d\s+()\-]+$/.test(v);
+  if (!state.contactsError) {
+    if (!okPhone(mobile)) { toast('Enter a valid mobile number'); $('[name="mobile"]').focus(); return; }
+    if (!okPhone(emergency)) { toast('Enter a valid emergency contact number'); $('[name="emergency"]').focus(); return; }
+  }
   const prev = state.members.find(x => x.id === id) || {};
   const member = { id, name, gender, status, group: prev.group || '' };
   if (prev.groupId) member.groupId = prev.groupId;
@@ -324,6 +343,9 @@ $('#itemSave').onclick = async () => {
   if (fam) { member.familyId = fam.id; member.family = fam.name; }
   if (!await busy(() => commit({ sets: [member] }))) return;
   applyLocal([member], []);
+  if (!state.contactsError) {                                        // private numbers: separate write, never part of the synced members data
+    if (!await busy(async () => { await setDoc(doc(db, 'member_contacts', id), { mobile, emergency }); state.contacts[id] = { mobile, emergency }; })) { state.editing = null; go('home'); toast('Member saved, but the phone numbers failed'); return; }
+  }
 
   if (!state.usersError) {                                           // email link: a second, separate write (users/ is not part of the synced data)
     const want = $('[name="linkedUser"]').value, had = linkedUser(id)?.id || '';
@@ -420,6 +442,7 @@ $('#list').addEventListener('click', async e => {
     const unlink = state.users.filter(u => u.memberId === id);
     if (!await busy(async () => {
       await commit({ removes: [id] });
+      if (!state.contactsError) { try { await deleteDoc(doc(db, 'member_contacts', id)); delete state.contacts[id]; } catch (e) { console.error(e); } }
       if (unlink.length) { const b = writeBatch(db); unlink.forEach(u => b.update(doc(db, 'users', u.id), { memberId: deleteField() })); await b.commit(); unlink.forEach(u => { delete u.memberId; }); }
     })) return;
     applyLocal([], [id]); render(); toast('Member deleted');
