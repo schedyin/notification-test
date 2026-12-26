@@ -7,19 +7,11 @@
    meta_data/{cfg.metaDoc}                         version, oldestVersion, changes[] (last 50)
    Drafts are never logged. Publish / unpublish / delete of a published schedule, and item edits of a
    published schedule, are logged in the same transaction as the data. */
+import firebaseConfig from "/api/firebase-config";
 import { initializeApp } from "https://www.gstatic.com/firebasejs/10.14.1/firebase-app.js";
 import { getAuth, signInWithEmailAndPassword, signOut, onAuthStateChanged } from "https://www.gstatic.com/firebasejs/10.14.1/firebase-auth.js";
 import { getFirestore, collection, doc, getDocs, runTransaction, query, orderBy } from "https://www.gstatic.com/firebasejs/10.14.1/firebase-firestore.js";
 
-const firebaseConfig = {
-  apiKey: "AIzaSyDq-NkomNItBZorK7GQqvcFwSvFB5oHMaA",
-  authDomain: "schedy-congegation.firebaseapp.com",
-  projectId: "schedy-congegation",
-  storageBucket: "schedy-congegation.firebasestorage.app",
-  messagingSenderId: "642904120818",
-  appId: "1:642904120818:web:6a1cd7c2cd0dc460d41f6b",
-  measurementId: "G-9S01FNLFZ3"
-};
 const fbApp = initializeApp(firebaseConfig), auth = getAuth(fbApp), db = getFirestore(fbApp);
 
 const LOCK_PUBLISHED = true;

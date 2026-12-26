@@ -16,7 +16,7 @@ Deployed on Vercel (root directory = repo root).
 | Field service | `field_service_schedule` | `days` | `meta_data/field_service_updates` |
 | Members | `members` (+ `users`) | – | `meta_data/members_updates` |
 
-All pages use the same Firebase email/password login. Vercel env vars: `FIREBASE_SERVICE_ACCOUNT`, `ADMIN_EMAILS`.
+All pages use the same Firebase email/password login. Vercel env vars: `FIREBASE_SERVICE_ACCOUNT`, `FIREBASE_WEB_CONFIG` (web app config as one-line JSON), `ADMIN_EMAILS`.
 Firestore rules live in the CongSchedy repo (`firestore.rules`); the admin emails there must match `ADMIN_EMAILS`.
 Deploy the updated rules before using the Sunday and Field service pages.
 
